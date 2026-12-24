@@ -1,0 +1,1668 @@
+// Run with the locally available Playwright module after build.mjs.
+// This isolated browser fixture makes no real model or network calls.
+import { numericFixture } from "./fixture.mjs";
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createService } from "./service.mjs";
+import { createTimeline } from "./timeline.mjs";
+import { BENCHMARK, SVG_BENCHMARK } from "../public/benchmark.js";
+import { gatewayRequester } from "./gateway.mjs";
+import { fileURLToPath } from "node:url";
+const { chromium } = await import(process.argv[2] || "playwright");
+const dir = await mkdtemp(join(tmpdir(), "apicheck-ui-"));
+console.log(dir);
+const fixtures = ["alpha/gpt-demo", "beta/claude-example", "gamma/gemini-demo", "group/long-model-name-for-overflow-test", "local/model-5", "demo/model-6", "demo/model-7", "demo/model-8", "demo/model-9"];
+const fingerprints = [];
+const benchmarkCalls = [];
+const temperatures = [];
+let waitForBenchmark, waitForAudit;
+let pausedPin = "paused";
+const transport = async (address, init) => {
+  if (address.endsWith("/models")) return Response.json({ data: fixtures.map(id => ({id})) });
+  if (address.endsWith("/v1/magpie/accounts?models=1")) return Response.json({ data: [
+    {provider:"alpha",kind:"account",pin:"primary",on:true,label:"alpha-test@example.org",models:["gpt-demo"]},
+    {provider:"alpha",kind:"key",pin:pausedPin,on:false,label:"实验账号",models:["gpt-demo","extra-demo"]},
+    {provider:"beta",kind:"key",pin:"beta",on:true,label:"研究组",models:["claude-example"]},
+  ]});
+  const body = JSON.parse(init.body);
+  if (!body.stream) {
+    if (waitForAudit) await waitForAudit.promise;
+    return Response.json({ error: { message: "Mock unavailable" } }, { status: 401 });
+  }
+  if (Array.isArray(body.input)) fingerprints.push(init.headers["x-magpie-account"]);
+  else {
+    benchmarkCalls.push(body.model);
+    temperatures.push(body.temperature);
+    if (waitForBenchmark) await waitForBenchmark.promise;
+  }
+  const answer = Array.isArray(body.input) ? numericFixture() : JSON.stringify(body.input).includes("SVG") ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle fill="green" cx="50" cy="50" r="50"/></svg>' : "21";
+  const events = [{type:"response.output_text.delta",delta:answer}, {type:"response.completed",response:{object:"response",id:"demo",output:[],usage:{input_tokens:400,output_tokens:5,total_tokens:405,input_tokens_details:{cached_tokens:200}}}}];
+  if (answer === "21") {
+    return new Response(new ReadableStream({
+      async start(controller) {
+        for (const event of events) {
+          if (event.type === "response.completed") await new Promise(resolve=>setTimeout(resolve,140));
+          controller.enqueue(new TextEncoder().encode("data: "+JSON.stringify(event)+"\n\n"));
+        }
+        controller.close();
+      },
+    }),{headers:{"content-type":"text/event-stream"}});
+  }
+  return new Response(events.map(e => "data: " + JSON.stringify(e) + "\n\n").join(""),{headers:{"content-type":"text/event-stream"}});
+};
+const uiDir = fileURLToPath(new URL("../../ui/",import.meta.url));
+const markPaths = { stateFile:join(dir,"providers-state.json"), iconsDir:dir, bundledDir:join(uiDir,"../provider-marks") };
+await writeFile(markPaths.stateFile,JSON.stringify({providers:{providers:[{id:"alpha",icon:"codex-color"}]}}));
+const startService = () => createService({ port:4397, uiDir, downloads:dir, stateDir:dir, markPaths, requester:gatewayRequester("127.0.0.1:3456",transport) });
+let service = startService();
+const browser = await chromium.launch({ headless:true, ignoreDefaultArgs:["--hide-scrollbars"] });
+const page = await browser.newPage({ viewport:{width:847,height:542} });
+// route.fulfill buffers the response. Hold the fixture at a known intermediate
+// sample count before delivering the real service's remaining NDJSON events.
+await page.addInitScript(() => {
+  const nativeFetch = window.fetch;
+  const timer = window.setTimeout;
+  window.setTimeout = (fn,ms,...args) => timer(fn,ms === 12000 ? 50 : ms===6000 && window.fastUndo ? 400 : ms,...args);
+  window.fetch = async (url, init) => {
+    if (url.pathname==="/api/state" && init?.method==="POST" && window.failedSaves>0) {
+      window.failedSaves--;
+      throw new TypeError("Load failed");
+    }
+    if (url.pathname==="/api/compare" && window.lostResponse) {
+      window.lostResponse = false;
+      await nativeFetch(url,init);
+      throw new TypeError("Load failed");
+    }
+    const res = await nativeFetch(url, init);
+    if (url.pathname === "/api/compare" && res.ok && window.holdDrawing) {
+      const events = (await res.text()).trim().split("\n").map(JSON.parse);
+      const target = events.find(e=>e.type==="result").result;
+      return new Response(new ReadableStream({
+        start(controller) {
+          const send = event => controller.enqueue(new TextEncoder().encode(JSON.stringify(event)+"\n"));
+          const push = delta => send({type:"delta",result:{id:target.id,...delta}});
+          window.thinkDrawing = () => push({reasoningDelta:"Thinking"});
+          window.startDrawing = () => push({textDelta:target.text.slice(0,42)});
+          window.finishDrawing = () => {
+            events.filter(e=>e.type!=="delta").forEach(send);
+            window.holdDrawing=false;
+            controller.close();
+          };
+        },
+      }));
+    }
+    if (url.pathname !== "/api/fingerprint" || !res.ok || !window.holdSample) return res;
+    const events = (await res.text()).trim().split("\n").map(JSON.parse);
+    const id = events.find(e=>e.type === "sample").id;
+    return new Response(new ReadableStream({
+      start(controller) {
+        const send = event => controller.enqueue(new TextEncoder().encode(JSON.stringify(event)+"\n"));
+        window.emitCount = count => send({type:"sample",id,index:0,count,expected:318,state:"running"});
+        window.emitCount(242);
+        window.releaseSample = () => {
+          events.forEach(send);
+          controller.close();
+        };
+      },
+    }));
+  };
+});
+page.setDefaultTimeout(4000);
+const errors = [];
+page.on("pageerror",e=>errors.push(e.message));
+page.on("console",m=>{if(m.type()==="error") errors.push(m.text().split(" at ")[0].slice(0,180))});
+const base = "http://127.0.0.1:4397";
+await page.route("**/*",async route => {
+  const r=route.request(), url=new URL(r.url());
+  if(url.origin==="http://localhost:3456") return route.fulfill({contentType:"text/html",body:`<style>body{margin:0}iframe{width:100%;height:100%;border:none}</style><iframe sandbox="allow-scripts" src="${base}/?theme=${url.searchParams.get("theme")}"></iframe>`});
+  if(url.origin!==base) { errors.push("Unexpected external request"); return route.abort(); }
+  if (url.pathname === "/api/compare") {
+    const data = r.postDataJSON();
+    assert.deepEqual(Object.keys(data).sort(),["benchmark","configs","prompt"]);
+    assert.equal(data.benchmark,await frame.locator("#modeCandy").isChecked() ? BENCHMARK.id : SVG_BENCHMARK.id);
+    assert.equal(data.prompt,await frame.locator("#benchmarkPrompt").textContent());
+  }
+  const response=await service(new Request(r.url(),{headers:{...r.headers(),host:url.host},method:r.method(),body:r.postDataBuffer()}));
+  const headers=Object.fromEntries(response.headers);
+  if(headers["content-security-policy"]) headers["content-security-policy"]=headers["content-security-policy"].replace("wails://localhost","http://localhost:3456");
+  return route.fulfill({status:response.status, headers,body:Buffer.from(await response.arrayBuffer())});
+});
+const frame=page.frameLocator("iframe");
+const $=selector=>frame.locator(selector);
+const divider = $('.sidebar-divider[role="separator"]');
+const sidebarWidth = () => $(".sidebar").evaluate(s=>s.offsetWidth);
+async function checkButtonHover(selector) {
+  const button = $(selector);
+  await page.mouse.move(1,1);
+  await button.scrollIntoViewIfNeeded();
+  const before = await button.boundingBox();
+  await button.hover();
+  assert.equal(await button.evaluate(el=>getComputedStyle(el).transform),"none");
+  assert.deepEqual(await button.boundingBox(),before,selector+" moved on hover");
+}
+async function waitForDisclosures() {
+  await $("details.animating").first().waitFor({state:"detached"});
+}
+async function checkDisclosureMotion(fold) {
+  const inspect = async (opening,reverse) => fold.evaluate(async (el,{opening,reverse})=>{
+    const handle = el.querySelector("summary");
+    const height = () => el.getBoundingClientRect().height;
+    const from = height();
+    handle.click();
+    const motion = el.getAnimations().find(a=>a.effect.getKeyframes().some(frame=>frame.height));
+    if (!motion) throw Error("No height animation on " + el.className);
+    motion.pause();
+    motion.currentTime = motion.effect.getTiming().duration * .4;
+    const mid = height();
+    const [a,b] = motion.effect.getKeyframes().map(k=>parseFloat(k.height));
+    const position = handle.getBoundingClientRect().y;
+    if (reverse) handle.click();
+    else motion.play();
+    await motion.finished;
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    return {
+      smooth:opening ? a<mid && mid<b : a>mid && mid>b,
+      restored:Math.abs(height()-(reverse ? from : b))<1,
+      settled:!el.classList.contains("animating") && !el.classList.contains("closing"),
+      fixed:Math.abs(handle.getBoundingClientRect().y-position)<1,
+      open:el.open,
+    };
+  },{opening,reverse});
+  for(const [opening,reverse] of [[true,true],[true,false],[false,true],[false,false]]) {
+    assert.deepEqual(await inspect(opening,reverse),{smooth:true,restored:true,settled:true,fixed:true,open:reverse ? !opening : opening});
+  }
+  await page.emulateMedia({reducedMotion:"reduce"});
+  assert.ok(await fold.evaluate(el=>{
+    el.querySelector("summary").click();
+    const instant=el.open && !el.classList.contains("animating") && !el.getAnimations().length;
+    el.querySelector("summary").click();
+    return instant && !el.open;
+  }));
+  await page.emulateMedia({reducedMotion:"no-preference"});
+}
+async function panelGeometry() {
+  return $("body").evaluate(async body => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const panels = {};
+    for (const selector of [".plugin-bar", ".sidebar", ".sidebar-divider", ".workspace", ".fp-card"]) {
+      const rect = body.querySelector(selector).getBoundingClientRect();
+      panels[selector] = [rect.x,rect.width];
+    }
+    const area = body.querySelector(".workspace-scroll");
+    return { panels, scrolling: area.scrollHeight > area.clientHeight };
+  });
+}
+async function checkPageScrollbar(theme) {
+  const root = $(".workspace-scroll");
+  const stationary = () => $("body").evaluate(body => {
+    const rects = [".plugin-bar",".sidebar",".model-tools",".model-list",".sidebar-divider"].map(selector=>{
+      const {x,y,width,height}=body.querySelector(selector).getBoundingClientRect();
+      return {x,y,width,height};
+    });
+    return {rects,listTop:body.querySelector("#modelsList").scrollTop,bodyTop:body.scrollTop,windowTop:window.scrollY};
+  });
+  const style = () => root.evaluate(el => ({
+    bar:getComputedStyle(el,"::-webkit-scrollbar").backgroundColor,
+    track:getComputedStyle(el,"::-webkit-scrollbar-track").backgroundColor,
+    thumb:getComputedStyle(el,"::-webkit-scrollbar-thumb").backgroundColor,
+    width:el.clientWidth,
+    right:el.getBoundingClientRect().right,
+    top:el.getBoundingClientRect().top,
+    bottom:el.getBoundingClientRect().bottom,
+    contentTop:el.querySelector(".workspace").getBoundingClientRect().top + el.scrollTop,
+    gutter:el.offsetWidth-el.clientWidth,
+    y:el.scrollTop,
+  }));
+  const transparent = "rgba(0, 0, 0, 0)";
+  async function waitForIdle() {
+    await $(".workspace-scroll:not(.page-scrolling)").waitFor({state:"attached"});
+    await root.evaluate(el=>Promise.all(el.getAnimations().filter(a=>a.transitionProperty==="--page-thumb").map(a=>a.finished)));
+  }
+  await waitForIdle();
+  const fixed = await stationary();
+  const start = await style();
+  assert.equal(start.top,fixed.rects[0].y);
+  assert.equal(start.bottom,page.viewportSize().height);
+  assert.equal(start.contentTop,fixed.rects[1].y);
+  assert.equal(start.right,page.viewportSize().width);
+  assert.equal(start.bar,transparent);
+  assert.equal(start.track,transparent);
+  assert.equal(start.thumb,transparent);
+  await root.evaluate(el=>el.scrollTo({top:85,behavior:"instant"}));
+  await $(".workspace-scroll.page-scrolling").waitFor({state:"attached"});
+  const active = await style();
+  assert.ok(active.y > 0);
+  assert.equal(active.track,transparent);
+  assert.notEqual(active.thumb,transparent);
+  assert.equal(active.width,start.width);
+  assert.deepEqual(await stationary(),fixed);
+  const openCard = $(".fp-card:has(.fp-disclosure[open])").first();
+  if (await openCard.isVisible()) {
+    const top = (await openCard.boundingBox()).y;
+    const heading = await openCard.locator(".fp-heading").boundingBox();
+    assert.ok(Math.abs(heading.y-Math.max(top+1,fixed.rects[1].y))<1,"sticky header must not obscure the match");
+  }
+  await page.screenshot({path:join(dir,"scroll-"+theme+"-active.png")});
+  await waitForIdle();
+  const idle = await style();
+  assert.equal(idle.thumb,transparent);
+  assert.equal(idle.width,start.width);
+  assert.equal(idle.y,active.y);
+  // The scroll area reaches the last card's edge. Compare the entire
+  // scrollbar to the theme background, without sampling card pixels.
+  const png = await page.screenshot({path:join(dir,"scroll-"+theme+"-idle.png")});
+  const background = await $("body").evaluate(el=>getComputedStyle(el).backgroundColor);
+  const uniform = await page.evaluate(async ({data,width,background})=>{
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:"image/png"}));
+    const canvas = document.createElement("canvas");
+    canvas.width=bitmap.width-width;
+    canvas.height=bitmap.height;
+    const ctx=canvas.getContext("2d");
+    ctx.drawImage(bitmap,-width,0);
+    bitmap.close();
+    const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+    const colors=new Uint32Array(pixels.buffer);
+    ctx.fillStyle=background;
+    ctx.fillRect(0,0,1,1);
+    const expected=new Uint32Array(ctx.getImageData(0,0,1,1).data.buffer)[0];
+    return colors.every(color=>color===expected);
+  },{data:png.toString("base64"),width:idle.right-idle.gutter,background});
+  assert.equal(uniform,true,theme+" scrollbar should blend into the page");
+  await root.evaluate(el=>el.scrollTo({top:el.scrollHeight,behavior:"instant"}));
+  await panelGeometry();
+  assert.deepEqual(await stationary(),fixed);
+  await root.evaluate(el=>el.scrollTo({top:0,behavior:"instant"}));
+  await waitForIdle();
+  assert.deepEqual(await stationary(),fixed);
+}
+async function checkTimelineLayout() {
+  const problems = await $(".timeline").evaluate(panel=>{
+    const issues = [];
+    for (const row of panel.querySelectorAll(".tl-run")) {
+      const bounds = sel => row.querySelector(sel).getBoundingClientRect();
+      const summary = bounds(".tl-summary"), time = bounds("time");
+      const arrow = bounds(".tl-summary > .icon"), result = row.querySelector(".tl-outcome")?.getBoundingClientRect();
+      const mid = rect => (rect.top + rect.bottom) / 2;
+      if (time.left - summary.left < 9 || summary.right - arrow.right < 9) issues.push("padding");
+      if (!result && row.dataset.kind!=="pelican") issues.push("missing outcome");
+      if ((result && Math.abs(mid(arrow)-mid(result)) > 1) || Math.abs(mid(summary)-mid(arrow)) > 1) issues.push("center");
+      if (result?.right > arrow.left || bounds(".tl-models").right > (result?.left ?? arrow.left)) issues.push("overlap");
+      if (!row.open || !row.querySelector(".tl-target")) continue;
+      let previous = summary;
+      for (const card of row.querySelectorAll(".tl-target")) {
+        const rect = card.getBoundingClientRect();
+        if (rect.top-previous.bottom < 8) issues.push("vertical spacing");
+        if (card.scrollWidth>card.clientWidth+1) issues.push("overflow");
+        previous = rect;
+      }
+    }
+    return issues;
+  });
+  assert.deepEqual(problems,[]);
+}
+async function checkFlatRows() {
+  const issue = await $("#modelsList").evaluate(list=>{
+    for(const row of list.querySelectorAll(".model-choice:not([hidden])")) {
+      const rect = selector=>row.querySelector(selector).getBoundingClientRect();
+      const title = rect(".selected-title"), name = rect(".model-choice-name"), meta = rect(".selected-meta");
+      const centered = selector=>Math.abs(rect(selector).y+rect(selector).height/2-title.y-title.height/2)<0.5;
+      if (!centered("input") || !centered(".model-edit")) return "unaligned controls";
+      if (name.height>20 || meta.height>16 || title.bottom>meta.top || meta.bottom-title.top>38) return "more than two lines";
+      if (title.right-rect(".model-edit").right>1 || name.right>rect(".model-edit").left) return "overlap";
+      for(const badge of row.querySelectorAll(".effort,.paused")){
+        const b=badge.getBoundingClientRect();
+        if (b.top<title.top || b.bottom>title.bottom || b.right>rect(".model-edit").left) return "misplaced status";
+      }
+      for(const line of [".model-choice-name",".model-source",".model-route"]) {
+        const el = row.querySelector(line);
+        if(el && (el.scrollHeight>el.clientHeight+1 || getComputedStyle(el).whiteSpace!=="nowrap")) return line;
+      }
+    }
+    return null;
+  });
+  assert.equal(issue,null);
+}
+async function dragDivider(dx, cancel = false) {
+  const rect = await divider.boundingBox();
+  const x = rect.x + rect.width/2, y = rect.y + rect.height/2;
+  await page.mouse.move(x,y);
+  await page.mouse.down();
+  await page.mouse.move(x+dx,y,{steps:6});
+  if (cancel) await page.keyboard.press("Escape");
+  await page.mouse.up();
+}
+async function screenshot(name){
+  await checkFlatRows();
+  assert.equal(await $(".mode-switch .is-current").count(),1);
+  assert.equal(await $(".mode-switch .is-current input:checked").count(),1);
+  assert.equal(await $(".mode-switch .is-current").evaluate(el=>getComputedStyle(el).transitionDuration),"0s");
+  await page.screenshot({path:join(dir,name+".png"),animations:"disabled"});
+  const result = await $("body").evaluate(b=>{
+    const invalid=[];
+    const marker = b.querySelector(".mode-indicator").getBoundingClientRect();
+    const active = b.querySelector(".mode-option.is-current").getBoundingClientRect();
+    if (["left","right","top","bottom"].some(edge=>Math.abs(marker[edge]-active[edge])>1)) invalid.push("mode-indicator");
+    const sidebar = b.querySelector(".sidebar").getBoundingClientRect();
+    const bar = b.querySelector(".plugin-bar").getBoundingClientRect();
+    const bench = b.querySelector(".workbench").getBoundingClientRect();
+    const workspace = b.querySelector(".workspace").getBoundingClientRect();
+    const scroll = b.querySelector(".workspace-scroll");
+    if (Math.abs(scroll.getBoundingClientRect().right-innerWidth)>1 || scroll.scrollWidth>scroll.clientWidth ||
+        bench.width!==Math.min(1380,b.clientWidth-(scroll.offsetWidth-scroll.clientWidth)) || bench.left!==bar.left || bench.right!==bar.right ||
+        sidebar.left!==bar.left || Math.abs(workspace.right-bar.right)>1) invalid.push("page margins");
+    const refresh = b.querySelector(".sidebar-heading #refresh")?.getBoundingClientRect();
+    const batch = b.querySelector(".sidebar-heading #batchSettings")?.getBoundingClientRect();
+    const filter = b.querySelector(".sidebar-heading #modelFilter").getBoundingClientRect();
+    const scope = b.querySelector(".model-scope").getBoundingClientRect();
+    const tile = b.querySelector(".scope-indicator").getBoundingClientRect();
+    const selectedScope = b.querySelector('.model-scope [aria-pressed="true"]').getBoundingClientRect();
+    if (["left","right","top","bottom"].some(edge=>Math.abs(tile[edge]-selectedScope[edge])>1)) invalid.push("scope-indicator");
+    if (!refresh?.width || refresh.top-sidebar.top > 16 || refresh.right>scope.left) invalid.push("refresh");
+    if (!filter.width || filter.right>refresh.left || Math.abs(filter.y-refresh.y)>1) invalid.push("filter");
+    if (b.dataset.mode === "audit") {
+      if (batch.width || filter.left-sidebar.left>16) invalid.push("audit toolbar");
+    } else if (!batch?.width || batch.left-sidebar.left>16 || batch.right>filter.left || Math.abs(batch.y-refresh.y)>1) invalid.push("batch");
+    if (b.querySelector(".sidebar-footer, #modelCount, #modelsHeading") || scope.right>sidebar.right-4) invalid.push("model toolbar");
+    for (const row of b.querySelectorAll(".test-row,.fp-card,.result-metrics,.result-metrics > div,.fp-match,.fp-ranking li")) {
+      if (row.clientWidth && row.scrollWidth>row.clientWidth+1) invalid.push(row.className || row.tagName);
+    }
+    for (const heading of b.querySelectorAll(".svg-result-heading")) {
+      if (!heading.clientWidth) continue;
+      const centers = ["input","strong",".svg-result-retry > svg",".provider-icon"].map(selector=>{
+        const box = heading.querySelector(selector).getBoundingClientRect();
+        return box.y + box.height/2;
+      });
+      if (Math.max(...centers)-Math.min(...centers)>.5) invalid.push("drawing header alignment");
+    }
+    for (const picture of b.querySelectorAll(".svg-result-preview img")) {
+      const preview = picture.parentElement;
+      if (picture.offsetHeight > preview.clientHeight || picture.offsetWidth > preview.clientWidth)
+        invalid.push("cropped drawing thumbnail");
+    }
+    for (const top of b.querySelectorAll(".fp-top")) {
+      const sizes = [...top.querySelectorAll(".fp-match-model > *, .fp-probability > *")].map(el=>getComputedStyle(el).fontSize);
+      if (new Set(sizes).size !== 1) invalid.push("fingerprint summary font");
+    }
+    for (const rank of b.querySelectorAll(".fp-ranking li:first-child .fp-rank")) {
+      const {width,height} = rank.getBoundingClientRect();
+      const radius = parseFloat(getComputedStyle(rank).borderTopLeftRadius);
+      if (width && (width !== height || !(radius > 0 && radius < width/2))) invalid.push("fingerprint rank badge");
+    }
+    for(const s of b.querySelectorAll("select")){
+      if(!s.clientWidth) continue;
+      const a=s.parentNode.querySelectorAll("svg"), box=s.getBoundingClientRect(), chevron=a[0]?.getBoundingClientRect();
+      if(a.length!==1 || !chevron || Math.abs(chevron.top+chevron.height/2-box.top-box.height/2)>1 || box.right-chevron.right<11.9 || parseFloat(getComputedStyle(s).paddingRight)<36 || getComputedStyle(a[0]).pointerEvents!=="none")invalid.push(s.id);
+    }
+    for (const dialog of b.querySelectorAll(".settings-dialog[open]")) {
+      const content = dialog.querySelector(".modal-content");
+      const head = dialog.querySelector(".modal-heading").getBoundingClientRect();
+      const foot = dialog.querySelector(".modal-footer").getBoundingClientRect();
+      if (content.scrollWidth>content.clientWidth || head.top<0 || foot.bottom>innerHeight || foot.top<head.bottom)
+        invalid.push(dialog.id+" overflow");
+      for (const row of dialog.querySelectorAll(".settings-title,.settings-id,.form-field,.batch-field,summary")) {
+        if (row.scrollWidth>row.clientWidth+1) invalid.push(dialog.id+" "+row.className);
+      }
+    }
+    return {overflow:b.scrollWidth-b.clientWidth,invalid};
+  });
+  assert.deepEqual(result,{overflow:0,invalid:[]},name+" "+JSON.stringify(result));
+}
+try {
+  await page.goto("http://localhost:3456/?theme=light");
+  await $("body.ready").waitFor();
+  assert.equal(await $("title").textContent(),"玉衡");
+  await $(".empty-brand").evaluate(async image=>{
+    await image.decode();
+    if (!image.naturalWidth || image.naturalWidth!==image.naturalHeight) throw Error("Unexpected plugin icon");
+  });
+  assert.equal(await $(".usage-section, #metricsScope").count(),0);
+  await $(".tl-message").getByText(/测试结束后/).waitFor();
+  const batchButton = frame.getByRole("button",{name:"批量设置",exact:true});
+  assert.equal(await batchButton.textContent(),"");
+  assert.equal(await batchButton.getAttribute("title"),"批量设置");
+  assert.equal(await batchButton.locator('svg use[href="#settings-2"]').count(),1);
+  assert.deepEqual(await $(".model-tools button").evaluateAll(nodes=>nodes.map(n=>n.id)),["batchSettings","modelFilter","refresh"]);
+  assert.deepEqual(await $(".mode-switch strong").allTextContents(),["鹈鹕测试","糖果测试","接口体检","指纹测试"]);
+  assert.equal(await $("#themeButton,#benchmarkSelect,.benchmark-control").count(),0);
+  assert.equal(await $("html").getAttribute("data-theme"),"light");
+  await $(".sidebar-divider[aria-valuenow]").waitFor();
+  const originalWidth = await sidebarWidth();
+  await divider.hover();
+  assert.equal(await divider.evaluate(el=>getComputedStyle(el,"::before").width),"2px");
+  assert.equal((await divider.boundingBox()).width,12);
+  await dragDivider(80,true);
+  assert.equal(await sidebarWidth(),originalWidth);
+  const handle = await divider.boundingBox();
+  await page.mouse.move(handle.x + 6, handle.y + 30);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 36, handle.y + 30);
+  await divider.evaluate(el => el.dispatchEvent(new PointerEvent("pointermove", {
+    pointerId:1, pointerType:"mouse", buttons:0, clientX:800,
+  })));
+  await page.mouse.move(handle.x + 96, handle.y + 30);
+  await page.mouse.up();
+  assert.equal(await sidebarWidth(),originalWidth + 30);
+  await divider.press("Enter");
+  const written = page.waitForResponse(r => r.url().endsWith("/api/state") && r.request().method()==="POST" &&
+    JSON.parse(r.request().postData())["apicheck.sidebarWidth.v1"] === String(originalWidth+80));
+  await dragDivider(80);
+  assert.equal(await sidebarWidth(),originalWidth+80);
+  await written;
+  await page.reload();
+  await $(".sidebar-divider[aria-valuenow]").waitFor();
+  assert.equal(await sidebarWidth(),originalWidth+80);
+  await page.setViewportSize({width:710,height:542});
+  await divider.evaluate(async el=>{
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    if (el.getAttribute("aria-valuenow")!==el.getAttribute("aria-valuemax")) throw Error("Expected sidebar to reach the available width limit");
+  });
+  assert.equal((await $(".workspace").boundingBox()).width,400);
+  await page.setViewportSize({width:360,height:670});
+  await divider.waitFor({state:"hidden"});
+  await page.setViewportSize({width:847,height:542});
+  await $(`.sidebar-divider[aria-valuenow="${originalWidth+80}"]`).waitFor();
+  assert.equal(await sidebarWidth(),originalWidth+80);
+  await divider.press("ArrowLeft");
+  assert.equal(await sidebarWidth(),originalWidth+72);
+  await divider.dblclick();
+  assert.equal(await sidebarWidth(),originalWidth);
+  assert.ok(await $("#modeCandy").isChecked());
+  const sliding = await $(".mode-switch").evaluate(async bar=>{
+    const indicator = bar.querySelector(".mode-indicator");
+    const from = indicator.getBoundingClientRect().left;
+    bar.querySelector("#modeFingerprint").click();
+    const to = bar.querySelector(".mode-option.is-current").getBoundingClientRect().left;
+    const slide = indicator.getAnimations().find(a=>a.transitionProperty==="left");
+    if (!slide) return false;
+    slide.pause();
+    slide.currentTime = slide.effect.getTiming().duration / 4;
+    const mid = indicator.getBoundingClientRect().left;
+    slide.finish();
+    return from < mid && mid < to && Math.abs(indicator.getBoundingClientRect().left-to)<1;
+  });
+  assert.equal(sliding,true);
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await $("label[for=modeCandy]").click();
+  assert.equal(await $(".mode-indicator").evaluate(el=>getComputedStyle(el).transitionDuration),"0s");
+  assert.equal(await $(".scope-indicator").evaluate(el=>getComputedStyle(el).transitionDuration),"0s");
+  await page.emulateMedia({reducedMotion:"no-preference"});
+  await $("#modeCandy").press("ArrowLeft");
+  assert.ok(await $("#modePelican").isChecked());
+  assert.match(await $("#benchmarkPrompt").textContent(),/SVG/);
+  await $("#modePelican").press("ArrowRight");
+  assert.ok(await $("#modeCandy").isChecked());
+  assert.match(await $("#benchmarkPrompt").textContent(),/糖果/);
+  assert.equal(await $("#modelsList details,.source-group,.account-toggle,.gateway-model").count(),0);
+  const sourceLogo = $('.model-choice[data-provider="alpha"]:visible .selected-meta img').first();
+  await sourceLogo.evaluate(image=>image.decode());
+  assert.ok(await sourceLogo.evaluate(image=>image.naturalWidth>0));
+  const sourceLogoData = await sourceLogo.getAttribute("src");
+  assert.equal(await $('.model-choice[data-provider="beta"] .provider-mark svg').count(),2);
+  assert.equal(await $(".all-count").textContent(),"10");
+  assert.equal(await $(".model-choice:visible").count(),10);
+  assert.equal(await $(".model-choice[data-duplicate-route]:visible").count(),0);
+  assert.equal(await $(".picked-count").textContent(),"0");
+  assert.equal(await $(".model-choice .effort").count(),0);
+  const selectedView = $(".model-scope").getByText("已选",{exact:true});
+  const allView = $(".model-scope").getByText("全部",{exact:true});
+  const filterButton = frame.getByRole("button",{name:"筛选模型",exact:true});
+  const panel = $("#modelFilters");
+  const choice = name=>panel.getByRole("button",{name,exact:true});
+  await filterButton.press("Enter");
+  await panel.waitFor();
+  assert.equal(await panel.locator(".provider-mark img").first().getAttribute("src"),sourceLogoData);
+  await choice("alpha").click();
+  assert.equal(await $(".model-choice:visible").count(),2);
+  await choice("beta").click();
+  assert.equal(await $(".model-choice:visible").count(),3);
+  await choice("gpt-demo").click();
+  assert.equal(await $(".model-choice:visible").count(),2);
+  await $("#filterAccount").selectOption("disabled");
+  assert.equal(await $(".model-choice:visible").count(),1);
+  assert.ok(await $(".model-choice:visible .paused").isVisible());
+  await screenshot("model-filters");
+  await page.keyboard.press("Escape");
+  await panel.waitFor({state:"hidden"});
+  assert.ok(await filterButton.evaluate(el=>el.classList.contains("filtered")));
+  await $(".model-search").fill("没有这个模型");
+  assert.ok(await $(".missing").isVisible());
+  await $(".model-search").fill("");
+  await filterButton.click();
+  await choice("gpt-demo").click();
+  assert.equal(await $(".account-choice:visible").count(),2);
+  await $("#filterAccount").selectOption("auto");
+  assert.equal(await $(".model-choice[data-duplicate-route]:visible").count(),2);
+  await choice("重置").click();
+  await choice("关闭筛选").click();
+  assert.ok(await filterButton.evaluate(el=>!el.classList.contains("filtered")));
+  assert.equal(await $(".model-choice:visible").count(),10);
+  const undoNotice = $(".selection-undo");
+  const undoSelection = frame.getByRole("button",{name:"撤销",exact:true});
+  assert.ok(await undoNotice.isHidden());
+  for (const direction of [1,-1]) {
+    assert.ok(await $(".model-scope").evaluate((bar,direction)=>{
+      const indicator = bar.querySelector(".scope-indicator");
+      const left = () => indicator.getBoundingClientRect().left;
+      const from = left();
+      bar.querySelector('[aria-pressed="false"]').click();
+      const to = bar.querySelector('[aria-pressed="true"]').getBoundingClientRect().left;
+      const slide = indicator.getAnimations().find(a=>a.transitionProperty==="left");
+      if (!slide) return false;
+      slide.pause();
+      slide.currentTime=slide.effect.getTiming().duration/4;
+      const mid = left();
+      slide.finish();
+      return direction*(mid-from)>0 && direction*(to-mid)>0 && Math.abs(left()-to)<1;
+    },direction));
+  }
+  await selectedView.click();
+  assert.equal(await $(".model-choice:visible").count(),0);
+  assert.match(await $(".missing").textContent(),/暂无已选/);
+  await allView.click();
+  assert.equal(await $(".extra-models, .selection-toolbar, #selectionCount, #selectModels").count(),0);
+  await $(".model-search").fill("停用");
+  assert.equal(await $(".model-choice:visible").count(),2);
+  assert.equal(await $(".account-choice .paused:visible").count(),2);
+  await $(".model-search").fill("extra-demo");
+  assert.equal(await $(".account-choice:visible").count(),1);
+  await $(".account-choice:visible input").check();
+  await $(".model-search").fill("");
+  assert.equal(await $(".model-choice:visible").count(),11);
+  await $(".account-choice[data-pin-only] input").uncheck();
+  assert.equal(await $(".account-choice:visible").count(),3);
+  await undoSelection.click();
+  assert.ok(await $(".account-choice[data-pin-only] input").isChecked());
+  assert.ok(await undoNotice.isHidden());
+  await $("body").evaluate(()=>{window.fastUndo=true;});
+  await $(".account-choice[data-pin-only] input").uncheck();
+  await undoNotice.waitFor({state:"hidden"});
+  assert.equal(await $(".picked-count").textContent(),"0");
+  await $("body").evaluate(()=>{window.fastUndo=false;});
+  assert.equal(await $(".account-choice .paused:visible").count(),1);
+  await screenshot("accounts");
+  await $(".model-search").fill("alpha gpt-demo 实验账号");
+  assert.equal(await $(".model-choice:visible").count(),1);
+  await $(".model-search").fill("");
+  await screenshot("empty");
+  const paused = $(".account-choice:has(.paused) input").first();
+  await paused.check();
+  await selectedView.click();
+  assert.equal(await $(".model-choice:visible").count(),1);
+  assert.ok(await paused.isVisible());
+  assert.equal(await $("#modelsList details, #modelsList .gateway-model").count(),0);
+  assert.equal(await $("#modelsList > .model-choice:visible strong").textContent(),"gpt-demo");
+  assert.equal(await $("#modelsList > .model-choice:visible .selected-meta").textContent(),"alpha · 实验账号");
+  assert.equal(await $("#modelsList > .model-choice:visible .selected-title .paused").textContent(),"已停用");
+  assert.equal(await $("#modelsList > .model-choice:visible .selected-meta img").getAttribute("src"),sourceLogoData);
+  assert.equal(await $(".all-count").textContent(),"10");
+  assert.equal(await $(".picked-count").textContent(),"1");
+  await $(".model-choice:visible .model-edit").click();
+  assert.equal(await $("#modelDialog .settings-route").textContent(),"alpha · 实验账号");
+  assert.ok(await $("#modelDialog .result-paused").isVisible());
+  assert.equal(await $("#settingsModelId").textContent(),"alpha/gpt-demo");
+  assert.ok(await $("#modelId").isHidden());
+  assert.ok(await $("#modelName").evaluate(input=>document.activeElement===input));
+  await screenshot("settings-account");
+  await $("#pricingParameters summary").hover();
+  await screenshot("settings-hover-collapsed");
+  await $("#advancedParameters summary").click();
+  await waitForDisclosures();
+  await $("#advancedParameters summary").hover();
+  await screenshot("settings-hover-advanced");
+  await $("#modelEffort").selectOption("xhigh");
+  assert.match(await $(".settings-preview").textContent(),/极高/);
+  await $("#saveModel").click();
+  await $("#modelDialog").waitFor({state:"hidden"});
+  assert.equal(await $(".model-choice:visible .selected-title .effort").textContent(),"极高");
+  assert.equal(await $(".model-choice:visible .selected-meta").textContent(),"alpha · 实验账号");
+  await screenshot("selected-account");
+  await divider.press("Home");
+  await screenshot("selected-compact");
+  await divider.press("Enter");
+  await $(".model-search").fill("实验账号");
+  assert.ok(await paused.isVisible());
+  await $(".model-search").fill("beta");
+  assert.equal(await $(".model-choice:visible").count(),0);
+  await $(".model-search").fill("");
+  await allView.click();
+  assert.ok(await paused.isChecked());
+  const sameModel = $(".model-choice:not(.account-choice) input").first();
+  await $(".model-search").fill("自动分配");
+  await sameModel.check();
+  await $(".model-search").fill("");
+  assert.equal(await $(".picked-count").textContent(),"2");
+  await selectedView.click();
+  assert.deepEqual(await $("#modelsList > .model-choice:visible strong").allTextContents(),["gpt-demo","gpt-demo"]);
+  assert.equal(await $(".all-count").textContent(),"11");
+  assert.equal(await $(".picked-count").textContent(),"2");
+  const automatic = $("#modelsList > .model-choice:visible:not(.account-choice)");
+  await filterButton.click();
+  await $("#filterAccount").selectOption("disabled");
+  assert.equal(await $(".model-choice:visible").count(),1);
+  assert.equal(await $(".picked-count").textContent(),"2");
+  assert.equal(await $(".model-choice.is-selected").count(),2);
+  await choice("重置").click();
+  await choice("关闭筛选").click();
+  assert.equal(await automatic.locator(".selected-meta").textContent(),"alpha · 自动分配");
+  await screenshot("flat-selection");
+  await automatic.locator("input").uncheck();
+  assert.equal(await $("#modelsList > .model-choice:visible").count(),1);
+  assert.match(await undoNotice.textContent(),/已取消 1 项/);
+  assert.equal(await undoSelection.locator("use").getAttribute("href"),"#undo-2");
+  assert.ok(await undoSelection.locator("use").evaluate(el=>el.getBBox().width>0));
+  await divider.press("Home");
+  await screenshot("undo-compact");
+  const undoBox = await undoNotice.boundingBox(), sideBox = await $(".sidebar").boundingBox();
+  assert.ok(Math.abs(undoBox.x+undoBox.width/2-sideBox.x-sideBox.width/2)<1);
+  assert.ok(sideBox.y+sideBox.height-undoBox.y-undoBox.height<=18);
+  await divider.press("Enter");
+  await paused.uncheck();
+  assert.match(await undoNotice.textContent(),/已取消 2 项/);
+  assert.equal(await $(".picked-count").textContent(),"0");
+  assert.ok(await $(".missing").isVisible());
+  await screenshot("undo-empty");
+  await undoSelection.focus();
+  await page.setViewportSize({width:360,height:670});
+  await screenshot("undo-narrow");
+  assert.ok(await undoNotice.evaluate(el=>{
+    const box = el.getBoundingClientRect();
+    return box.top >= el.parentElement.querySelector(".missing").getBoundingClientRect().bottom &&
+      box.bottom <= el.parentElement.getBoundingClientRect().bottom;
+  }));
+  await undoSelection.press("Enter");
+  assert.ok(await paused.isChecked());
+  assert.ok(!await sameModel.isChecked());
+  assert.equal(await $(".model-choice:visible .effort").textContent(),"极高");
+  assert.match(await undoNotice.textContent(),/已取消 1 项/);
+  assert.ok(await undoNotice.evaluate(el=>el.getBoundingClientRect().top >=
+    el.parentElement.querySelector(".model-list").getBoundingClientRect().bottom));
+  await undoSelection.press("Space");
+  assert.ok(await sameModel.isChecked());
+  assert.ok(await paused.isChecked());
+  assert.ok(await undoNotice.isHidden());
+  assert.equal(await $(".picked-count").textContent(),"2");
+  assert.ok(await sameModel.evaluate(el=>el===document.activeElement));
+  await page.setViewportSize({width:847,height:542});
+  await automatic.locator("input").uncheck();
+  await $(".model-choice:visible .model-edit").click();
+  await $("#modelDialog").waitFor();
+  await page.keyboard.press("Escape");
+  await allView.click();
+  assert.ok(await paused.isChecked());
+  assert.ok(!await sameModel.isChecked());
+  const single = $('.model-choice[data-provider="beta"]:not(.account-choice)');
+  await $(".model-search").fill("自动分配");
+  await sameModel.check();
+  assert.ok(await undoNotice.isHidden());
+  await sameModel.uncheck();
+  await single.locator("input").check();
+  await $(".model-search").fill("");
+  assert.equal(await $(".model-choice:visible .effort").count(),1);
+  assert.equal(await $(".selected-meta .effort").count(),0);
+  await screenshot("single-account");
+  assert.equal(await single.locator("input").isChecked(),true);
+  await single.locator("input").uncheck();
+  await $("label[for=modeFingerprint]").click();
+  await $("#fingerprintStart:enabled").waitFor();
+  await checkButtonHover("#fingerprintStart");
+  await screenshot("fingerprint-before");
+  await $("body").evaluate(()=>{window.holdSample=true;});
+  await $("#fingerprintStart").click();
+  const live = $('.fp-sample[role="progressbar"]');
+  await live.waitFor();
+  assert.equal(await live.getAttribute("aria-valuenow"),"242");
+  assert.equal(await live.getAttribute("aria-valuemax"),"318");
+  assert.match(await live.innerText(),/242 \/ 318/);
+  await dragDivider(95);
+  assert.equal(await sidebarWidth(),originalWidth+95);
+  await screenshot("sampling");
+  await filterButton.click();
+  await choice("beta").click();
+  await page.keyboard.press("Escape");
+  await panel.waitFor({state:"hidden"});
+  assert.ok(await live.isVisible());
+  await filterButton.click();
+  await choice("重置").click();
+  await choice("关闭筛选").click();
+  await divider.press("Enter");
+  await selectedView.click();
+  assert.ok(await live.isVisible());
+  await allView.click();
+  assert.equal(await live.evaluate(tile => getComputedStyle(tile,"::before").backgroundImage),"none");
+  const fraction = await live.evaluate(tile => parseFloat(getComputedStyle(tile,"::before").width) / tile.getBoundingClientRect().width);
+  assert.ok(Math.abs(fraction-242/318)<0.02);
+  await paused.uncheck();
+  await undoSelection.click();
+  assert.ok(await paused.isChecked());
+  assert.ok(await live.isVisible());
+  assert.equal(await live.getAttribute("aria-valuenow"),"242");
+  await paused.uncheck();
+  await $(".model-search").fill("beta");
+  await single.locator("input").check();
+  await $("#batchSettings").click();
+  await $("#batchDialog").waitFor();
+  await page.keyboard.press("Escape");
+  assert.match(await $(".fp-estimate").textContent(),/本轮 1 个目标/);
+  assert.match(await $(".fp-next").textContent(),/未参加本轮/);
+  await live.waitFor();
+  await $("body").evaluate(()=>window.emitCount(355));
+  await $('.fp-sample[aria-valuenow="318"]').waitFor();
+  await single.locator("input").uncheck();
+  await $(".model-search").fill("");
+  assert.ok(await $("#fingerprintStart").isEnabled());
+  await $("body").evaluate(()=>window.releaseSample());
+  await $(".fp-match").waitFor();
+  assert.equal(await live.count(),0);
+  await paused.check();
+  assert.deepEqual(fingerprints,["paused","paused","paused"]);
+  assert.equal(await $(".fp-ranking li:visible").count(),0);
+  assert.equal(await $(".fp-sample:visible").count(),0);
+  assert.equal(await $(".fp-top strong:visible").count(),1);
+  assert.match(await $(".fp-score").textContent(),/%/);
+  assert.equal(await $(".fp-card .fp-source").textContent(),"alpha · 实验账号");
+  assert.equal(await $(".fp-card .result-paused").textContent(),"已停用");
+  await $('.tl-run[data-kind="fingerprint"]').waitFor();
+  // Reproduce a scrollbar that takes up layout space even on overlay-scrollbar hosts.
+  await $("html").evaluate(root=>{
+    const style = document.createElement("style");
+    style.id = "classic-scrollbars";
+    style.textContent = ".workspace-scroll::-webkit-scrollbar { width: 12px }";
+    root.querySelector("head").append(style);
+  });
+  // Wait for the new gutter measurement and the resulting divider resize
+  // before comparing layouts across the disclosure toggle.
+  await $('.sidebar-divider[aria-valuenow="'+Math.round((847-12)*.27)+'"]').waitFor();
+  const collapsed = await panelGeometry();
+  await screenshot("fingerprint");
+  await $(".fp-match").press("Enter");
+  await $(".fp-ranking li").nth(83).waitFor();
+  await waitForDisclosures();
+  assert.equal(await $(".fp-ranking li").count(),84);
+  assert.equal(await $(".fp-top strong:visible").count(),1);
+  assert.equal(await $(".fp-top strong").textContent(),await $(".fp-ranking .fp-candidate").first().textContent());
+  assert.equal(await $(".fp-ranking .fp-track").count(),84);
+  assert.match(await $(".fp-sample-heading").textContent(),/3\/3 有效/);
+  assert.ok(await $(".fp-expanded-title").isVisible());
+  assert.equal(await $(".fp-sample:visible").count(),3);
+  const expanded = await panelGeometry();
+  await screenshot("fingerprint-expanded");
+  await checkPageScrollbar("light");
+  await $(".fp-match").press("Space");
+  await waitForDisclosures();
+  assert.equal(await $(".fp-ranking li:visible").count(),0);
+  const closed = await panelGeometry();
+  assert.equal(collapsed.scrolling,false);
+  assert.equal(expanded.scrolling,true);
+  assert.deepEqual(collapsed.panels[".plugin-bar"],[0,847-12]);
+  assert.deepEqual(expanded.panels,collapsed.panels);
+  assert.deepEqual(closed,collapsed);
+  await dragDivider(55);
+  const resized = await panelGeometry();
+  assert.equal(resized.panels[".sidebar"][1],collapsed.panels[".sidebar"][1]+55);
+  await $(".fp-match").click();
+  await waitForDisclosures();
+  assert.deepEqual((await panelGeometry()).panels,resized.panels);
+  await $(".workspace-scroll:not(.page-scrolling)").waitFor({state:"attached"});
+  assert.ok(await $(".fp-ranking").evaluate(list=>{
+    list.scrollTop = list.scrollHeight;
+    return list.scrollTop > 0 && list.lastElementChild.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom + 1;
+  }));
+  await panelGeometry();
+  assert.equal(await $(".workspace-scroll.page-scrolling").count(),0);
+  await $(".fp-match").click();
+  await waitForDisclosures();
+  assert.deepEqual(await panelGeometry(),resized);
+  await divider.press("Enter");
+  await $("#classic-scrollbars").evaluate(style=>style.remove());
+  await page.setViewportSize({width:1600,height:720});
+  await panelGeometry();
+  await screenshot("fingerprint-wide");
+  await page.setViewportSize({width:340,height:700});
+  await screenshot("fingerprint-mobile");
+  await $(".fp-match").click();
+  await waitForDisclosures();
+  const mobileSidebar = await $(".sidebar").boundingBox();
+  await $(".workspace-scroll").evaluate(el=>el.scrollTo(0,el.scrollHeight));
+  assert.ok(await $(".workspace-scroll").evaluate(el=>el.scrollTop>0 && el.clientHeight>180));
+  assert.deepEqual(await $(".sidebar").boundingBox(), mobileSidebar);
+  await $(".workspace-scroll").evaluate(el=>el.scrollTo(0,0));
+  await $(".fp-match").click();
+  await waitForDisclosures();
+  await page.setViewportSize({width:847,height:542});
+  await $("label[for=modeAudit]").click();
+  assert.ok(await undoNotice.isHidden());
+  assert.match(await $(".audit-target").textContent(),/已停用/);
+  await selectedView.click();
+  assert.equal(await $(".sidebar input[type=radio]:visible").count(),1);
+  assert.ok(await paused.isVisible());
+  await allView.click();
+  assert.equal(await $("#auditConfig").count(),0);
+  assert.equal(await $(".sidebar input[type=radio]:checked").count(),1);
+  await $(".model-search").fill("-");
+  await $(".model-choice:not(.account-choice) input").nth(1).check();
+  assert.match(await $(".audit-target").textContent(),/beta\//);
+  await $("label[for=modeCandy]").click();
+  assert.ok(await paused.isChecked());
+  await paused.uncheck();
+  const automaticChoices = $(".model-choice:not(.account-choice) input");
+  for (let i=0;i<8;i++) await automaticChoices.nth(i).check();
+  assert.equal(await $(".model-checkbox input:checked").count(),8);
+  assert.equal(await $(".account-choice input:checked").count(),0);
+  await undoSelection.click();
+  assert.equal(await $(".model-checkbox input:checked").count(),8);
+  assert.ok(!await paused.isChecked());
+  assert.match(await $("#notification").textContent(),/最多同时选择 8/);
+  await automaticChoices.nth(8).click();
+  assert.equal(await automaticChoices.nth(8).isChecked(),false);
+  assert.match(await $("#notification").textContent(),/最多同时选择 8/);
+  for (let i=7;i>=0;i--) await automaticChoices.nth(i).uncheck();
+  assert.equal(await $(".model-checkbox input:checked").count(),0);
+  await $(".model-search").fill("beta");
+  assert.equal(await $(".model-choice:visible").count(),2);
+  await single.locator("input").check();
+  await $("label[for=modeAudit]").click();
+  assert.match(await $(".audit-target").textContent(),/beta\//);
+  await $("label[for=modeCandy]").click();
+  await $(".model-search").fill("自动分配");
+  await $(".model-checkbox input").first().check();
+  await $(".model-search").fill("");
+  await $(".model-edit").first().click();
+  await $("#advancedParameters summary").click();
+  await waitForDisclosures();
+  await screenshot("edit");
+  await $("#saveModel").click();
+  await $("#modelDialog").waitFor({state:"hidden"});
+  await $("#batchSettings").click();
+  assert.ok(await $("#batchDialog .primary-button").isDisabled());
+  assert.equal(await $("#batchDialog .settings-route").textContent(),"2 个模型");
+  assert.equal(await $("#batchDialog :is(select,input[type=number]):disabled").count(),3);
+  await screenshot("batch");
+  await $("#batchProtocolEnabled").check();
+  assert.ok(await $("#batchDialog .primary-button").isEnabled());
+  assert.ok(await $("#batchProtocol").isEnabled());
+  assert.ok(await $("#batchTemperature").isDisabled());
+  await $("#batchProtocolEnabled").uncheck();
+  assert.ok(await $("#batchDialog .primary-button").isDisabled());
+  await page.keyboard.press("Escape");
+  waitForBenchmark = Promise.withResolvers();
+  await checkButtonHover("#startTest");
+  assert.equal(await $("#testRounds, #cacheProbe, #conversationProbe, #probeResults, .experiment-settings").count(),0);
+  await checkDisclosureMotion($(".task-info"));
+  await $(".task-info > summary").press("Enter");
+  await waitForDisclosures();
+  assert.ok(await $("#candyQuestion").isVisible());
+  await checkDisclosureMotion($(".prompt-disclosure"));
+  await $(".task-info > summary").press("Space");
+  await waitForDisclosures();
+  assert.ok(await $("#candyQuestion").isHidden());
+  assert.ok(await $("#copyPrompt").isVisible());
+  await $("#startTest").click();
+  await $("#modePelican:disabled").waitFor({state:"attached"});
+  assert.equal(await $(".mode-switch input:disabled").count(),3);
+  // Exercise a physical click while the associated radio is disabled.
+  await $("label[for=modePelican]").click({force:true});
+  assert.ok(await $("#modeCandy").isChecked());
+  const beta = $(".model-choice:not(.account-choice) input").nth(1);
+  await beta.uncheck();
+  assert.equal(await $("#testRows .test-row").count(),2);
+  await $(".model-edit").first().click();
+  await $("#modelDialog").waitFor();
+  await page.keyboard.press("Escape");
+  await $("#batchSettings").click();
+  await $("#batchTemperatureEnabled").check();
+  await $("#batchTemperature").fill("0.5");
+  await $("#batchDialog .primary-button").click();
+  await $("#batchDialog").waitFor({state:"hidden"});
+  waitForBenchmark.resolve();
+  waitForBenchmark = null;
+  await $('#startTest[data-stopping="false"]').waitFor();
+  assert.deepEqual(benchmarkCalls,["alpha/gpt-demo","beta/claude-example"]);
+  assert.ok(temperatures.every(t=>t===undefined));
+  await $(".model-search").fill("beta");
+  await beta.check();
+  await $(".model-search").fill("");
+  await $("#runCaption").getByText("2 / 2 完成").waitFor();
+  assert.equal(await $(".answer-value").first().textContent(),"21");
+  const detail = $("#resultDialog");
+  await $("#testRows .row-actions button").first().click();
+  assert.equal(await detail.locator(".detail-verdict").innerText(),"正确");
+  assert.ok(await detail.locator(".detail-cost").isHidden());
+  assert.doesNotMatch(await detail.innerText(),/— USD/);
+  assert.match(await detail.locator(".detail-usage").innerText(),/含缓存 200/);
+  await screenshot("detail-candy");
+  await page.keyboard.press("Escape");
+  const runs = $(".tl-run");
+  const candy = $('.tl-run[data-kind="candy"]');
+  await candy.first().waitFor();
+  assert.equal(await candy.count(),1);
+  const originalRun = await candy.first().getAttribute("data-id");
+  // Three independent starts, never three automatic rounds from one click.
+  for (const trigger of ["button","shortcut"]) {
+    const previous = await candy.count();
+    if (trigger==="button") await $("#startTest").click();
+    else await $("#startTest").press("Control+Enter");
+    await candy.nth(previous).waitFor();
+    await $('#startTest[data-stopping="false"]').waitFor();
+    assert.equal(benchmarkCalls.length,(previous+1)*2);
+  }
+  assert.deepEqual(benchmarkCalls,["alpha/gpt-demo","beta/claude-example","alpha/gpt-demo","beta/claude-example","alpha/gpt-demo","beta/claude-example"]);
+  assert.deepEqual(temperatures,[undefined,undefined,0.5,undefined,0.5,undefined]);
+  assert.equal(await candy.last().getAttribute("data-id"),originalRun);
+  assert.equal(await candy.locator(".tl-kind small").count(),0);
+  assert.equal(await runs.count(),3);
+  assert.equal(await $('.tl-run:not([data-kind="candy"])').count(),0);
+  assert.equal(await $(".row-speed").count(),2);
+  assert.ok((await $(".row-speed").allTextContents()).every(text=>/^\d+ token\/秒$/.test(text)));
+  assert.deepEqual(await $(".result-metrics").first().locator("dt").allTextContents(),["总耗时","首字延迟","输出速率","Token 用量","缓存命中"]);
+  assert.equal(await $(".row-cost:visible").count(),0);
+  assert.equal(await $(".row-model .row-history").count(),0);
+  assert.equal(await $(".result-recent .row-history:visible").count(),2);
+  assert.equal(await $(".overview-stat").count(),1);
+  assert.equal(await $(".row-cache").first().textContent(),"50.0%");
+  assert.equal(await $(".result-recent .average-sparkline").count(),2);
+  assert.equal(await $(".result-outcome .verdict[data-state=correct]").count(),2);
+  assert.doesNotMatch(await $(".row-model-info small").first().textContent(),/\//);
+  await screenshot("results");
+  await divider.press("End");
+  assert.equal(await sidebarWidth(),Number(await divider.getAttribute("aria-valuemax")));
+  await screenshot("results-wide-sidebar");
+  await divider.press("Home");
+  assert.equal(await sidebarWidth(),192);
+  await screenshot("results-narrow-sidebar");
+  await divider.press("Enter");
+  await $("#exportTest").click();
+  await $("#notification").getByText(/下载文件夹/).waitFor();
+  await $("label[for=modePelican]").click();
+  assert.match(await $("#benchmarkPrompt").textContent(),/SVG/);
+  assert.equal(await $(".answer-value").count(),0);
+  await $("body").evaluate(()=>{window.holdDrawing=true;});
+  await $("#startTest").click();
+  await $("#svgResults .svg-result-open").first().click();
+  const drawingDialog = $("#svgDetailDialog");
+  const settleDrawing = () => drawingDialog.evaluate(async dialog=>{
+    await Promise.all(dialog.getAnimations().map(a=>a.finished));
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  });
+  const codeTab = drawingDialog.getByRole("button",{name:"查看 SVG 源码",exact:true});
+  const previewTab = drawingDialog.getByRole("button",{name:"预览",exact:true});
+  await drawingDialog.getByText("等待模型响应").waitFor();
+  await settleDrawing();
+  const emptyBounds = await drawingDialog.boundingBox();
+  await $("body").evaluate(()=>window.thinkDrawing());
+  await drawingDialog.getByText("模型正在思考").waitFor();
+  await $("body").evaluate(()=>window.startDrawing());
+  await drawingDialog.getByText("正在绘制 SVG").waitFor();
+  await drawingDialog.getByText("已接收 42 字符",{exact:true}).waitFor();
+  assert.ok(await $(".drawing-zoom").isHidden());
+  assert.doesNotMatch(await $("#svgDetailModel").innerText(),/gpt-demo/);
+  await screenshot("drawing-loading");
+  await codeTab.click();
+  assert.equal((await $("#svgDetailCode").textContent()).length,42);
+  assert.ok(await $("#svgDetailPreview").isHidden());
+  assert.ok(await drawingDialog.getByRole("button",{name:"复制 SVG 源码"}).isEnabled());
+  await previewTab.click();
+  await $("body").evaluate(()=>window.finishDrawing());
+  await $("#svgDetailPreview img").waitFor();
+  await drawingDialog.getByText("已生成",{exact:true}).waitFor();
+  assert.deepEqual(await drawingDialog.boundingBox(),emptyBounds);
+  assert.ok(await $(".drawing-zoom").isVisible());
+  await screenshot("drawing-done");
+  await codeTab.click();
+  assert.match(await $("#svgDetailCode").textContent(),/<\/svg>$/);
+  await screenshot("drawing-code");
+  await page.keyboard.press("Escape");
+  await drawingDialog.waitFor({state:"hidden"});
+  await $("#svgResults img").nth(1).waitFor();
+  assert.deepEqual(temperatures.slice(-2),[0.5,undefined]);
+  const art = $('.tl-run[data-kind="pelican"]');
+  await art.waitFor();
+  assert.equal(benchmarkCalls.length,8);
+  assert.ok(await $("#resultOverview").isHidden());
+  assert.equal(await $("#testRows .verdict[data-state=unscored]").count(),0);
+  assert.doesNotMatch(await $(".workspace").innerText(),/需核对|不自动评分/);
+  const strip = $("#testRows .row-history").first();
+  assert.doesNotMatch(await strip.getAttribute("aria-label"),/需核对/);
+  await strip.locator(".history-cell").first().hover();
+  await $("#historyTip:popover-open").waitFor();
+  assert.doesNotMatch(await $("#historyTip").innerText(),/需核对/);
+  await $("#testRows .row-actions button").first().press("Shift+Tab");
+  await $("#historyTip .history-tip-head").getByText("绘图历史").waitFor();
+  assert.doesNotMatch(await $("#historyTip").innerText(),/需核对/);
+  await $("#testRows .row-actions button").first().click();
+  await $("#resultDialog").waitFor();
+  assert.doesNotMatch(await $("#resultDialog").innerText(),/需核对/);
+  await screenshot("detail-art");
+  await page.keyboard.press("Escape");
+  await $("#svgResults").evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  await screenshot("svg");
+  const firstDrawing = $("#svgResults .svg-result-open").first();
+  const checkDrawingTransition = async (control,target,growing) => {
+    assert.ok(await control.evaluate((button,{target,growing})=>{
+      const el = document.querySelector(target);
+      button.click();
+      const motion = el.getAnimations().find(a=>a.effect.getKeyframes().some(k=>k.transform));
+      if (!motion) return false;
+      motion.pause();
+      const widths = [0,.5,1].map(t=>{
+        motion.currentTime = motion.effect.getTiming().duration*t;
+        return el.getBoundingClientRect().width;
+      });
+      motion.finish();
+      if (!growing) widths.reverse();
+      return widths[0] < widths[1] && widths[1] < widths[2];
+    },{target,growing}),target+" must scale smoothly");
+  };
+  await checkDrawingTransition(firstDrawing,"#svgDetailDialog",true);
+  await settleDrawing();
+  await checkDrawingTransition(drawingDialog.getByRole("button",{name:"放大",exact:true}),"#svgDetailPreview img",true);
+  await checkDrawingTransition(drawingDialog.getByRole("button",{name:"缩小",exact:true}),"#svgDetailPreview img",false);
+  await checkDrawingTransition(drawingDialog.locator("[data-close-dialog]"),"#svgDetailDialog",false);
+  await drawingDialog.waitFor({state:"hidden"});
+  assert.ok(await firstDrawing.evaluate(el=>el===document.activeElement));
+  await firstDrawing.evaluate(el=>{
+    el.click();
+    document.querySelector("#svgDetailDialog [data-close-dialog]").click();
+  });
+  await drawingDialog.waitFor({state:"hidden"});
+  assert.ok(await firstDrawing.evaluate(el=>el===document.activeElement));
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await firstDrawing.click();
+  assert.ok(await drawingDialog.evaluate(el=>el.open && !el.getAnimations().length));
+  await drawingDialog.press("Equal");
+  assert.ok(await $("#svgDetailPreview img").evaluate(el=>!el.getAnimations().length));
+  await page.keyboard.press("Escape");
+  await drawingDialog.waitFor({state:"hidden"});
+  await page.emulateMedia({reducedMotion:"no-preference"});
+  await page.setViewportSize({width:360,height:670});
+  await $("#svgResults").evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  await screenshot("svg-narrow");
+  await page.setViewportSize({width:847,height:542});
+  await $("#svgResults input").first().check();
+  await $("#svgResults input").nth(1).check();
+  await $("#svgCompareButton").click();
+  await $("#svgCompareDialog img").nth(1).waitFor();
+  await screenshot("svg-compare");
+  await page.keyboard.press("Escape");
+  await $("label[for=modeCandy]").click();
+  assert.equal(await $(".answer-value").first().textContent(),"21");
+  assert.equal(await $("#svgResults img").count(),0);
+  await $("#clearTest").click();
+  assert.equal(await $(".answer-value").count(),0);
+  await candy.last().locator("summary").press("Enter");
+  await candy.last().locator(".tl-answer").nth(1).waitFor();
+  await waitForDisclosures();
+  assert.ok(await candy.last().evaluate(async row=>{
+    const start = row.offsetHeight;
+    const header = row.querySelector(".tl-summary");
+    header.click();
+    const animation = row.querySelector(".tl-reveal").getAnimations()[0];
+    if (!animation) return false;
+    animation.pause();
+    animation.currentTime = 100;
+    const mid = row.offsetHeight;
+    header.click();
+    await animation.finished;
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    return header.offsetHeight < mid && mid < start && row.open && row.offsetHeight === start;
+  }));
+  assert.deepEqual(await candy.last().locator(".tl-answer").allTextContents(),["21","21"]);
+  const held = await candy.last().elementHandle();
+  fixtures.push("new/refresh-demo");
+  await $(".model-search").fill("refresh-demo");
+  await $("#refresh").click();
+  await $('.model-choice[data-provider="new"]').waitFor();
+  assert.equal(await $(".model-search").inputValue(),"refresh-demo");
+  assert.ok(await held.evaluate(row=>row.open && row.isConnected));
+  assert.equal(await $(".picked-count").textContent(),"2");
+  await $(".model-search").fill("");
+  await filterButton.click();
+  await choice("new").click();
+  await choice("refresh-demo").click();
+  await choice("关闭筛选").click();
+  await $("#refresh").click();
+  await $("#refresh:not([aria-busy])").waitFor();
+  assert.equal(await $(".model-choice:visible").count(),1);
+  assert.equal(await $(".model-choice:visible").getAttribute("data-provider"),"new");
+  assert.equal(await $(".picked-count").textContent(),"2");
+  await filterButton.click();
+  assert.equal(await choice("refresh-demo").getAttribute("aria-pressed"),"true");
+  await choice("重置").click();
+  await choice("关闭筛选").click();
+  await $(".timeline").evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}));
+  await checkTimelineLayout();
+  await screenshot("timeline-light");
+  await candy.last().locator(".tl-summary").press("Space");
+  await $(".workspace-scroll").evaluate(el=>el.scrollTo(0,0));
+  await $("label[for=modePelican]").click();
+  await $("#svgResults img").nth(1).waitFor();
+  await page.goto("http://localhost:3456/?theme=dark");
+  await $("body.ready").waitFor();
+  assert.equal(await $("html").getAttribute("data-theme"),"dark");
+  assert.ok(await $("#modePelican").isChecked());
+  await page.setViewportSize({width:360,height:670});
+  await screenshot("narrow");
+  await $("label[for=modeAudit]").click();
+  await screenshot("audit-small");
+  await page.setViewportSize({width:847,height:542});
+  assert.match(await $(".audit-target").textContent(),/beta\//);
+  await $(".model-search").fill("自动分配");
+  await sameModel.check();
+  await $(".model-search").fill("");
+  assert.match(await $(".audit-target").textContent(),/alpha\//);
+  waitForAudit = Promise.withResolvers();
+  await checkButtonHover("#auditStart");
+  const auditing = await $(".audit-target").textContent();
+  await $("#auditStart").click();
+  await $('.sidebar[data-running="true"]').waitFor();
+  assert.equal(await $(".grade-progress").evaluate(circle=>getComputedStyle(circle).strokeLinecap),"round");
+  await $("#auditGrade").evaluate(ring=>ring.style.setProperty("--score","72"));
+  await $(".grade-progress").evaluate(async arc=>{
+    await Promise.all(arc.parentNode.parentNode.getAnimations().filter(a=>a.transitionProperty==="--score").map(a=>a.finished));
+    if (Math.abs(parseFloat(getComputedStyle(arc).strokeDashoffset)-28)>0.1) throw Error("Incorrect arc length");
+  });
+  await screenshot("audit-progress");
+  await $(".model-search").fill("beta");
+  await beta.check();
+  await $(".model-search").fill("");
+  assert.equal(await $(".audit-target").textContent(),auditing);
+  waitForAudit.resolve();
+  waitForAudit=null;
+  await $("#auditExport:enabled").waitFor();
+  assert.match(await $(".audit-target").textContent(),/beta\//);
+  await screenshot("audit");
+  await divider.press("End");
+  await screenshot("audit-resized");
+  await divider.press("Enter");
+  await page.goto("http://localhost:3456/?theme=dark");
+  await $("body.ready").waitFor();
+  assert.equal(await $(".model-checkbox input:checked").count(),2);
+  await $("#svgResults img").nth(1).waitFor();
+  await screenshot("restored");
+  const beforeUndoCalls=benchmarkCalls.length;
+  await selectedView.click();
+  await $("#modelsList .model-choice:visible input").first().uncheck();
+  assert.equal(await $("#svgResults img").count(),1);
+  await screenshot("undo-dark");
+  await undoSelection.click();
+  await $("#svgResults img").nth(1).waitFor();
+  assert.ok(await undoNotice.isHidden());
+  assert.equal(benchmarkCalls.length,beforeUndoCalls);
+  await allView.click();
+  await art.waitFor();
+  assert.deepEqual(await runs.evaluateAll(rows=>rows.map(r=>r.dataset.kind)),["pelican"]);
+  const auditEntry = $('.tl-run[data-kind="audit"]');
+  await $("label[for=modeAudit]").click();
+  await auditEntry.locator(".tl-summary").click();
+  assert.equal(await runs.count(),1);
+  await auditEntry.locator(".tl-check").nth(13).waitFor();
+  assert.match(await auditEntry.locator(".tl-outcome").textContent(),/未完成/);
+  await auditEntry.locator(".tl-summary").click();
+  await $("label[for=modePelican]").click();
+  await art.locator(".tl-summary").click();
+  await art.locator(".tl-art img").nth(1).waitFor();
+  assert.doesNotMatch(await art.innerText(),/需核对/);
+  assert.equal(await art.locator(".tl-target-head span").count(),0);
+  const preview = art.locator("button.tl-art").first();
+  const stage = $("#svgDetailPreview");
+  const picture = stage.locator("img");
+  const zoomIn = $('#svgDetailDialog button[aria-label="放大"]');
+  const zoomValue = $('#svgDetailDialog button[aria-label="适应窗口"]');
+  const callsBeforeZoom = benchmarkCalls.length;
+  await preview.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  await screenshot("history-preview");
+  await preview.press("Enter");
+  await picture.waitFor();
+  await settleDrawing();
+  await picture.evaluate(img=>img.decode());
+  assert.ok((await picture.getAttribute("src")).startsWith("data:image/svg+xml"));
+  assert.equal(await $("#svgDetailHeading").textContent(),"gpt-demo");
+  assert.match(await $("#svgDetailHeading").getAttribute("title"),/alpha\/gpt-demo/);
+  assert.match(await $("#svgDetailModel").innerText(),/^alpha · 自动分配/);
+  assert.match(await $("#svgDetailCode").textContent(),/circle/);
+  assert.equal(await zoomValue.textContent(),"100%");
+  await zoomIn.click();
+  assert.equal(await zoomValue.textContent(),"125%");
+  await zoomIn.press("Equal");
+  assert.equal(await zoomValue.textContent(),"150%");
+  await zoomValue.click();
+  await picture.dblclick();
+  assert.equal(await zoomValue.textContent(),"200%");
+  const offset = await stage.evaluate(el=>[el.scrollLeft,el.scrollTop]);
+  assert.ok(offset.every(v=>v>0));
+  const box = await stage.boundingBox();
+  await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+  await page.mouse.down();
+  await page.mouse.move(box.x+box.width/2+42,box.y+box.height/2+30,{steps:4});
+  await page.mouse.up();
+  assert.ok(await stage.evaluate((el,[x,y])=>el.scrollLeft<x-30 && el.scrollTop<y-20,offset));
+  await screenshot("history-zoom");
+  await page.keyboard.press("Escape");
+  await $("#svgDetailDialog").waitFor({state:"hidden"});
+  assert.ok(await preview.evaluate(el=>el===document.activeElement));
+  await art.locator(".tl-art").nth(1).click();
+  await picture.waitFor();
+  assert.equal(await $("#svgDetailHeading").textContent(),"claude-example");
+  assert.match(await $("#svgDetailHeading").getAttribute("title"),/beta\/claude-example/);
+  assert.match(await $("#svgDetailModel").innerText(),/^beta · 自动分配/);
+  assert.equal(await zoomValue.textContent(),"100%");
+  await page.setViewportSize({width:360,height:670});
+  await screenshot("history-zoom-mobile");
+  await $("#svgDetailDialog [data-close-dialog]").click();
+  await drawingDialog.waitFor({state:"hidden"});
+  await page.setViewportSize({width:847,height:542});
+  await $("#svgResults .svg-result-open").first().click();
+  await picture.waitFor();
+  assert.equal(await zoomValue.textContent(),"100%");
+  await page.keyboard.press("Escape");
+  await drawingDialog.waitFor({state:"hidden"});
+  assert.equal(benchmarkCalls.length,callsBeforeZoom);
+  await art.locator(".tl-summary").click();
+  const pastMatch = $('.tl-run[data-kind="fingerprint"]');
+  await $("label[for=modeFingerprint]").click();
+  await pastMatch.locator(".tl-summary").click();
+  assert.equal(await runs.count(),1);
+  await waitForDisclosures();
+  await checkDisclosureMotion(pastMatch.locator(".tl-sub").first());
+  await pastMatch.locator(".tl-sub summary").click();
+  await waitForDisclosures();
+  await pastMatch.locator(".fp-ranking li").nth(83).waitFor();
+  await $(".timeline").evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}));
+  await checkTimelineLayout();
+  await screenshot("timeline-dark");
+  await checkPageScrollbar("dark");
+  await page.setViewportSize({width:360,height:670});
+  await $(".timeline").evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}));
+  await checkTimelineLayout();
+  await screenshot("timeline-narrow");
+  await filterButton.click();
+  await screenshot("model-filters-dark-narrow");
+  assert.ok(await panel.evaluate(el=>{
+    const bounds=el.getBoundingClientRect();
+    return bounds.right<=innerWidth && bounds.bottom<=innerHeight && el.scrollWidth<=el.clientWidth;
+  }));
+  await page.mouse.click(2,2);
+  await panel.waitFor({state:"hidden"});
+  await $(".account-choice:has(.paused) .model-edit").first().click();
+  await $("#pricingParameters summary").click();
+  await waitForDisclosures();
+  await $("#pricingParameters summary").hover();
+  await screenshot("settings-dark-narrow");
+  await page.keyboard.press("Escape");
+  await $("#batchSettings").click();
+  await $("#batchTemperatureEnabled").check();
+  await screenshot("batch-dark-narrow");
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({width:847,height:542});
+  await page.goto("http://localhost:3456/?theme=dark");
+  await $("body.ready").waitFor();
+  await $("label[for=modeFingerprint]").click();
+  await paused.check();
+  await $(".fp-match").waitFor();
+  await $(".fp-match").click();
+  await $(".fp-ranking li").nth(83).waitFor();
+  await $("body").evaluate(()=>{window.holdSample=true;});
+  await $(".fp-card:has(.fp-ranking) button").first().click();
+  await live.waitFor();
+  assert.match(await $(".fp-estimate").textContent(),/本轮 1 个目标 · 计划 3 次采样/);
+  await page.setViewportSize({width:360,height:670});
+  await live.scrollIntoViewIfNeeded();
+  await screenshot("sampling-dark");
+  await page.keyboard.press("Escape");
+  await $(".fp-status").getByText(/已停止/).waitFor();
+  assert.equal(await live.count(),0);
+  await $(".fp-ranking li").nth(83).waitFor();
+  assert.equal(await $(".fp-ranking li").count(),84);
+  assert.equal(await $(".model-checkbox input:checked").count(),3);
+  const stateFile = join(dir,"state.json");
+  const raw = await readFile(stateFile,"utf8");
+  assert.doesNotMatch(raw,/via-host|apiKey|实验账号|研究组|example\.org/);
+  const state = JSON.parse(raw);
+  const history = JSON.parse(state["apicheck.fingerprints.v1"]);
+  const old = Object.values(history)[0];
+  assert.equal(old.candidates.length,84);
+  old.candidates = old.candidates.slice(0,5);
+  old.decision="partial";
+  old.used=2;
+  for (const entry of old.candidates) entry.probability=null;
+  delete old.completeRanking;
+  state["apicheck.fingerprints.v1"] = JSON.stringify(history);
+  await writeFile(stateFile,JSON.stringify(state));
+  await page.goto("http://localhost:3456/?theme=dark");
+  await $("body.ready").waitFor();
+  await $("label[for=modeFingerprint]").click();
+  assert.ok(await paused.isChecked(), "restore the pinned account without reselecting it");
+  await $(".fp-match").click();
+  await $(".fp-ranking li").nth(4).waitFor();
+  assert.equal(await $(".fp-ranking li").count(),5);
+  assert.match(await $(".fp-expanded-title").textContent(),/仅保存前 5 名/);
+  assert.match(await $(".fp-score").textContent(),/部分样本 2\/3/);
+  assert.equal(await $(".fp-ranking .fp-track, .fp-ranking .fp-percent").count(),0);
+  await screenshot("partial-narrow");
+  await page.setViewportSize({width:847,height:610});
+  await $("label[for=modeCandy]").click();
+  const question = "21 是质数吗？\n只回答是或否。";
+  const drawing = "请画一只小鸟，只返回完整的 SVG。";
+  await $("#editPrompt").click();
+  await $("#promptInput").waitFor();
+  assert.equal(await $("#promptInput").inputValue(),BENCHMARK.prompt);
+  await $("#promptInput").fill("   ");
+  assert.ok(await $("#savePrompt").isDisabled());
+  await $("#promptInput").fill("a".repeat(32001));
+  assert.ok(await $("#savePrompt").isDisabled());
+  await $("#promptInput").fill(question);
+  await screenshot("prompt-editor");
+  await page.keyboard.press("Escape");
+  await $("#promptDialog").waitFor({state:"hidden"});
+  assert.equal(await $("#benchmarkPrompt").textContent(),BENCHMARK.prompt);
+  await $("#editPrompt").click();
+  await $("#promptInput").fill(question);
+  const callCount=benchmarkCalls.length;
+  await $("#promptInput").press("Control+Enter");
+  await $("#promptDialog").waitFor({state:"hidden"});
+  assert.equal(benchmarkCalls.length,callCount);
+  assert.equal(await $("#benchmarkPrompt").textContent(),question);
+  await $(".task-info > summary").click();
+  assert.equal(await $(".custom-prompt").innerText(),question);
+  assert.ok(await $("#candyQuestion").isHidden());
+  assert.equal(await $(".verdict[data-state=correct]").count(),0);
+  const customTargets = await $(".model-checkbox input:checked").count();
+  await $("#startTest").click();
+  await $('.verdict[data-state="unscored"]').nth(customTargets-1).waitFor();
+  assert.equal(await $(".verdict[data-state=correct]").count(),0);
+  await candy.first().locator(".tl-kind small").getByText("自定义").waitFor();
+  assert.doesNotMatch(await $("#resultOverview").innerText(),/正确|错误/);
+  assert.match(await candy.first().locator(".tl-outcome").textContent(),/需核对/);
+  await candy.first().locator(".tl-summary").click();
+  await candy.first().getByText("本次提示词").click();
+  assert.equal(await candy.first().locator(".tl-detail > .tl-sub pre").textContent(),question);
+  await $("label[for=modePelican]").click();
+  await $("#editPrompt").click();
+  assert.equal(await $("#promptInput").inputValue(),SVG_BENCHMARK.prompt);
+  await $("#promptInput").fill(drawing);
+  await $("#savePrompt").click();
+  await $("#promptDialog").waitFor({state:"hidden"});
+  assert.equal(await $("#svgResults img").count(),0);
+  await $("#startTest").click();
+  await $("#svgResults img").nth(customTargets-1).waitFor();
+  await $('.tl-run[data-kind="pelican"] .tl-kind small').getByText("自定义").waitFor();
+  await page.goto("http://localhost:3456/?theme=light");
+  await $("body.ready").waitFor();
+  await $("#svgResults img").nth(1).waitFor();
+  assert.equal(await $("#benchmarkPrompt").textContent(),drawing);
+  await $("label[for=modeCandy]").click();
+  assert.equal(await $("#benchmarkPrompt").textContent(),question);
+  await page.setViewportSize({width:360,height:670});
+  await $("#editPrompt").click();
+  await $("#resetPrompt").click();
+  assert.equal(await $("#promptInput").inputValue(),BENCHMARK.prompt);
+  await screenshot("prompt-mobile");
+  await $("#savePrompt").click();
+  await $("#promptDialog").waitFor({state:"hidden"});
+  assert.equal(await $("#benchmarkPrompt").textContent(),BENCHMARK.prompt);
+  await $("label[for=modePelican]").click();
+  assert.equal(await $("#benchmarkPrompt").textContent(),drawing);
+  const timeline = createTimeline(dir,async()=>({}));
+  const previousCount = (await timeline.list(null,"candy")).count;
+  for (let i=0; i<18; i++) {
+    const run = await timeline.begin("candy",[{id:"extra",model:fixtures[3]}],{},new Map());
+    run.capture({type:"result",result:{id:"extra",text:"21"}});
+    await run.finish(false);
+  }
+  await page.goto("http://localhost:3456/?theme=light");
+  await $("body.ready").waitFor();
+  await $("label[for=modeCandy]").click();
+  await runs.nth(15).waitFor();
+  assert.equal(await runs.count(),16);
+  await runs.first().locator(".tl-summary").click();
+  await runs.first().locator(".tl-answer").waitFor();
+  await $(".tl-more").evaluate(el=>el.scrollIntoView({behavior:"instant"}));
+  await runs.nth(previousCount+17).waitFor();
+  assert.equal(await runs.count(),previousCount+18);
+  assert.ok(await $(".tl-more").isHidden());
+  assert.equal(await runs.first().evaluate(el=>el.open),true);
+  const oldId = "1712345000000-" + crypto.randomUUID() + "-pelican";
+  await writeFile(join(dir,"timeline",oldId+".json"),JSON.stringify({
+    id:oldId,kind:"pelican",at:1712345000000,compact:true,
+    targets:[{model:fixtures[0],state:"unscored",answer:"<svg xmlns=\"http://www.…"}],
+  }));
+  await $("label[for=modePelican]").click();
+  const legacy = $('.tl-run[data-id="'+oldId+'"]');
+  await legacy.locator(".tl-summary").click();
+  await legacy.getByText(/旧记录未保存完整 SVG/).waitFor();
+  assert.doesNotMatch(await legacy.innerText(),/<svg|需核对/);
+  assert.equal(await legacy.locator(".tl-outcome").count(),0);
+  await checkTimelineLayout();
+  assert.equal(await legacy.locator("button.tl-art").count(),0);
+
+  // Restore one priced, wrong answer. It needs a verdict but no duplicated
+  // aggregate counters. The two timings use the same precision.
+  await page.goto("about:blank");
+  const savedState = JSON.parse(await readFile(stateFile,"utf8"));
+  const savedTarget = JSON.parse(savedState["apicheck.compareConfigs.v1"]).find(c=>c.model===fixtures[0]&&!c.id.startsWith("acct-"));
+  savedState["apicheck.selectedConfigs.v1"] = JSON.stringify([savedTarget.id]);
+  savedState["apicheck.benchmark.v1"] = JSON.stringify(BENCHMARK.id);
+  savedState["apicheck.compareResults.v1"] = JSON.stringify({
+    version:1,savedAt:Date.now(),prompt:BENCHMARK.prompt,
+    results:[{id:savedTarget.id,model:savedTarget.model,name:savedTarget.name,text:"29",
+      totalMs:9640,firstTokenMs:9140,cost:{usd:0.0123,complete:true},
+      usage:{inputTokens:4066,cachedInputTokens:4062,outputTokens:45,totalTokens:4111}}],
+  });
+  await writeFile(stateFile,JSON.stringify(savedState));
+  await page.setViewportSize({width:847,height:542});
+  await page.goto("http://localhost:3456/?theme=light");
+  await $('.result-outcome .verdict[data-state="incorrect"]').waitFor();
+  assert.ok(await $("#resultOverview").isHidden());
+  assert.equal(await $(".result-outcome .answer-value").innerText(),"29");
+  assert.deepEqual(await $(".result-metrics dd").allTextContents(),["9.64 s","9.14 s","90 token/秒","4,111","99.9%"]);
+  assert.equal(await $(".result-foot .row-cost").innerText(),"$0.0123");
+  await screenshot("result-wrong");
+  await $("#testRows .row-actions button").first().click();
+  assert.deepEqual(await detail.locator(".detail-metrics dd").allTextContents(),["9.64 s","9.14 s","90 token/秒","4,111"]);
+  assert.match(await detail.locator(".detail-cost").textContent(),/\$0.0123/);
+  await screenshot("detail-priced");
+  await page.keyboard.press("Escape");
+  // Cached and reasoning tokens are subsets. The detail view should neither
+  // count them twice nor invent a price when only usage was returned.
+  await page.goto("about:blank");
+  const sample = JSON.parse(savedState["apicheck.compareResults.v1"]);
+  Object.assign(sample.results[0],{text:"21个（圆形9个，五角星形12个）。", totalMs:6480,firstTokenMs:5840,
+    usage:{inputTokens:4596,outputTokens:86,totalTokens:4682,cachedInputTokens:4480,reasoningTokens:65}});
+  delete sample.results[0].cost;
+  await writeFile(stateFile,JSON.stringify({...savedState,"apicheck.compareResults.v1":JSON.stringify(sample)}));
+  for (const [theme,width] of [["light",847],["dark",360]]) {
+    await page.setViewportSize({width,height:542});
+    await page.goto("http://localhost:3456/?theme="+theme);
+    await $("#testRows .row-actions button").first().click();
+    assert.deepEqual(await detail.locator(".detail-metrics dd").allTextContents(),["6.48 s","5.84 s","33 token/秒","4,682"]);
+    assert.deepEqual(await detail.locator(".detail-usage > span").allTextContents(),["输入 4,596（含缓存 4,480）","输出 86（含推理 65）"]);
+    assert.ok(await detail.locator(".detail-cost").isHidden());
+    assert.ok(await detail.evaluate(el=>[...el.querySelectorAll(".modal-heading, .modal-content, .detail-metrics, .modal-footer")]
+      .every(item=>item.scrollWidth<=item.clientWidth+1)));
+    await screenshot("answer-"+theme);
+    await page.keyboard.press("Escape");
+  }
+  // Two routes for the same model must retain independent disclosures.
+  await page.goto("about:blank");
+  const pair = Object.values(history)[0];
+  const other = {...pair,id:savedTarget.id,decision:"scored",used:3,completeRanking:true,
+    candidates:[{name:"demo A",probability:0.81},{name:"demo B",probability:0.19}]};
+  savedState["apicheck.fingerprints.v1"]=JSON.stringify({[pair.id]:pair,[other.id]:other});
+  await writeFile(stateFile,JSON.stringify(savedState));
+  await page.setViewportSize({width:847,height:1100});
+  await page.goto("http://localhost:3456/?theme=light");
+  await $("body.ready").waitFor();
+  await $("label[for=modeFingerprint]").click();
+  await paused.check();
+  await $(".fp-match").nth(1).waitFor();
+  await checkDisclosureMotion($(".fp-disclosure").first());
+  for(const header of await $(".fp-match").all()) await header.click();
+  await waitForDisclosures();
+  await $(".fp-card .fp-details .fp-ranking").nth(1).waitFor();
+  assert.equal(await $(".fp-disclosure[open] > .fp-details:visible").count(),2);
+  assert.equal(new Set(await $(".fp-details").evaluateAll(panels=>panels.map(p=>p.getAttribute("aria-label")))).size,2);
+  for (const group of await $(".fp-disclosure").all()) {
+    assert.ok(await group.evaluate(el=>{
+      const frame = el.getBoundingClientRect(), head = el.querySelector(".fp-match").getBoundingClientRect();
+      const panel = el.querySelector(".fp-details").getBoundingClientRect();
+      return getComputedStyle(el).borderTopColor !== "rgba(0, 0, 0, 0)" &&
+        Math.abs(panel.top-head.bottom)<1 && panel.left>frame.left && panel.right<frame.right &&
+        Math.abs(frame.bottom-panel.bottom-1)<1 && getComputedStyle(el.closest(".fp-card").firstElementChild).position==="sticky";
+    }));
+  }
+  await screenshot("two-expanded");
+  await $(".fp-match").first().click();
+  await waitForDisclosures();
+  assert.equal(await $(".fp-card .fp-details:visible").count(),1);
+  assert.equal(await $(".fp-card").nth(1).locator(".fp-ranking li:visible").count(),5);
+  // Test changes on one account only after the fixture's result checks.
+  const editPaused = $(".account-choice:has(.paused) .model-edit").first();
+  await editPaused.click();
+  if (!await $("#advancedParameters").evaluate(el=>el.open)) await $("#advancedParameters summary").click();
+  await waitForDisclosures();
+  await $("#modelProtocol").selectOption("anthropic");
+  assert.equal(await $("#modelTemperature").getAttribute("max"),"1");
+  await $("#modelTemperature").fill("1.5");
+  await $("#advancedParameters summary").click();
+  await waitForDisclosures();
+  await $("#saveModel").click();
+  assert.ok(await $("#modelDialog").isVisible());
+  assert.ok(await $("#modelTemperature").isVisible());
+  await $("#modelTemperature").fill("0");
+  await $("#pricingParameters summary").click();
+  await waitForDisclosures();
+  await $("#inputPrice").fill("0");
+  await $("#outputPrice").fill("2.5");
+  await $("#modelName").fill("模型别名");
+  await screenshot("settings-prices");
+  await $("#modelName").press("Enter");
+  await $("#modelDialog").waitFor({state:"hidden"});
+  assert.equal(await $(".account-choice:has(.paused) .model-choice-name").first().innerText(),"模型别名");
+  await editPaused.click();
+  assert.equal(await $("#modelName").inputValue(),"模型别名");
+  assert.equal(await $("#settingsModelId").textContent(),"alpha/gpt-demo");
+  assert.equal(await $("#modelTemperature").inputValue(),"0");
+  assert.equal(await $("#inputPrice").inputValue(),"0");
+  assert.equal(await $("#cachedInputPrice").inputValue(),"");
+  assert.equal(await $("#outputPrice").inputValue(),"2.5");
+  await $("#modelName").fill("不保存");
+  await page.keyboard.press("Escape");
+  await editPaused.click();
+  assert.equal(await $("#modelName").inputValue(),"模型别名");
+  await page.keyboard.press("Escape");
+  // One model has both automatic routing and multiple explicit accounts.
+  const checkedIds = () => $(".model-choice:has(input:checked)").evaluateAll(rows=>rows.map(row=>row.dataset.configId));
+  await $('.account-choice[data-provider="alpha"]:not(:has(.paused)) input').check();
+  await $(".model-search").fill("extra-demo");
+  await $(".account-choice[data-pin-only] input").check();
+  await $(".model-search").fill("");
+  const previousIds = await checkedIds();
+  assert.equal(previousIds.length,4);
+  assert.equal(previousIds.filter(id=>id.startsWith("acct-")).length,3);
+  await $("label[for=modeAudit]").click();
+  const auditSaved = page.waitForResponse(r=>r.url().endsWith("/api/state") && r.request().method()==="POST" &&
+    JSON.parse(JSON.parse(r.request().postData())["apicheck.compareConfigs.v1"]).some(c=>c.id===pair.id && c.auditChoice));
+  await paused.check();
+  await auditSaved;
+  const beforeReload = benchmarkCalls.length + fingerprints.length;
+  async function reloadChoices() {
+    await page.reload();
+    await $("body.ready").waitFor();
+    assert.equal(benchmarkCalls.length + fingerprints.length,beforeReload);
+  }
+  await reloadChoices();
+  assert.deepEqual(await checkedIds(),previousIds);
+  assert.ok(await $(".account-choice[data-pin-only] input").isVisible());
+  await $("label[for=modeAudit]").click();
+  assert.deepEqual(await checkedIds(),[pair.id]);
+  pausedPin = "replacement";
+  await reloadChoices();
+  const surviving = await checkedIds();
+  assert.equal(surviving.length,2);
+  assert.ok(surviving.every(id=>previousIds.includes(id)));
+  assert.ok(!await paused.isChecked());
+  await $("label[for=modeAudit]").click();
+  assert.deepEqual(await checkedIds(),[]);
+  assert.ok(await $("#auditStart").isDisabled());
+  await $("label[for=modeCandy]").click();
+  pausedPin = "paused";
+  await $("#refresh").click();
+  await $(".account-choice[data-pin-only] input:checked").waitFor();
+  assert.deepEqual(await checkedIds(),previousIds);
+  const cleared = page.waitForResponse(r=>r.url().endsWith("/api/state") && r.request().method()==="POST" &&
+    JSON.parse(r.request().postData())["apicheck.selectedConfigs.v1"]==="[]");
+  for (const id of previousIds) await $('#modelsList [data-config-id="'+id+'"] input').uncheck();
+  await cleared;
+  await reloadChoices();
+  assert.deepEqual(await checkedIds(),[]);
+  assert.doesNotMatch(await readFile(stateFile,"utf8"),/via-host|apiKey|实验账号|研究组|example\.org|"pin":/);
+  fixtures.push("auto/claude-opus-5-5");
+  await $("#refresh").click();
+  await $('.model-choice[data-provider="auto"] .model-edit').click();
+  assert.equal(await $("#settingsRoute").innerText(),"自动路由");
+  assert.equal(await $("#modelDialog .provider-icon").getAttribute("data-provider"),"anthropic");
+  assert.ok(await $("#modelDialog .result-paused").isHidden());
+  await page.setViewportSize({width:847,height:542});
+  await screenshot("settings-routing");
+  const copiedId = await $(".settings-id button").evaluate(async button=>{
+    let value;
+    Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{value=text;}}});
+    try { button.click(); return value; } finally { delete navigator.clipboard; }
+  });
+  assert.equal(copiedId,"auto/claude-opus-5-5");
+  await page.keyboard.press("Escape");
+  assert.deepEqual(errors,[]);
+  // No further user input should be needed to save after a network failure.
+  const writeSelection = () => page.waitForResponse(r=>r.url().endsWith("/api/state") && r.request().method()==="POST" && r.ok());
+  const picks = async () => JSON.parse(JSON.parse(await readFile(stateFile,"utf8"))["apicheck.selectedConfigs.v1"]);
+  const firstSaved = writeSelection();
+  await $("body").evaluate(()=>{window.failedSaves=2;});
+  await paused.check();
+  await $("#saveStatus").waitFor();
+  assert.doesNotMatch(await $("#saveStatus").innerText(),/Load failed/);
+  assert.ok(await $("#saveStatus").evaluate(el=>{
+    const toast = document.querySelector("#notification:popover-open");
+    return !toast || toast.getBoundingClientRect().bottom < el.getBoundingClientRect().top;
+  }));
+  await screenshot("save-retry");
+  await firstSaved;
+  await $("#saveStatus").waitFor({state:"hidden"});
+  assert.deepEqual(await picks(),await checkedIds());
+  const nextSaved = writeSelection();
+  await $("body").evaluate(()=>{window.failedSaves=2;});
+  await paused.uncheck();
+  await $("#saveStatus").waitFor();
+  await paused.check();
+  await $("#saveStatus button").click();
+  await nextSaved;
+  await $("#saveStatus").waitFor({state:"hidden"});
+  assert.deepEqual(await picks(),await checkedIds());
+  // Rotate the real service ticket without reloading the sandboxed frame.
+  const resumed = page.waitForResponse(r=>r.url().endsWith("/api/resume") && r.ok());
+  const savedAgain = writeSelection();
+  const beforeResume = benchmarkCalls.length;
+  service = startService();
+  await $('.model-choice[data-provider="auto"] input').check();
+  await resumed;
+  await savedAgain;
+  assert.deepEqual(await picks(),await checkedIds());
+  assert.equal(benchmarkCalls.length,beforeResume);
+  assert.ok(await $("#notice").isHidden());
+  assert.ok(await $("#saveStatus").isHidden());
+  await $('.model-choice[data-provider="auto"] input').uncheck();
+  await $("label[for=modeCandy]").click();
+  await $("#startTest").click();
+  await $('#startTest[data-stopping="false"]').waitFor();
+  assert.equal(benchmarkCalls.length,beforeResume+1);
+  await $("body").evaluate(()=>{window.lostResponse=true;});
+  await $("#startTest").click();
+  await $('#startTest[data-stopping="false"]').waitFor();
+  assert.equal(benchmarkCalls.length,beforeResume+2,"an ambiguous test failure must not issue another request");
+  assert.ok(errors.length<=1 && errors.every(text=>text.includes("403")),JSON.stringify(errors));
+  console.log("UI smoke passed");
+} catch(e) {
+  console.error(errors);
+  await page.screenshot({path:join(dir,"error.png")});
+  throw e;
+} finally { await browser.close(); }

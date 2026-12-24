@@ -1,0 +1,1 @@
+The local Codex mark (codex-color.svg) is from the Magpie community page-agent-office package 0.3.20 by QingJ01 (MIT). It is the LobeHub Codex color icon (MIT, see the bundled provider-icons license). Provider marks remain the property of their respective owners. Other provider artwork is read from Magpie's icon cache at runtime and is not bundled.

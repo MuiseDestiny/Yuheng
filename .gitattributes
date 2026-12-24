@@ -1,0 +1,6 @@
+/index.mjs linguist-generated=true
+/ui/app.js linguist-generated=true
+/ui/vendor/** linguist-vendored=true
+/source/public/vendor/** linguist-vendored=true
+/source/magpie/vendor/** linguist-vendored=true
+/references/*.bin binary

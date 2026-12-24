@@ -1,0 +1,12 @@
+{
+  "name": "yuheng-source",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test magpie/check-service.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.1"
+  }
+}
