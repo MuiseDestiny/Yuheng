@@ -137,6 +137,53 @@ await page.route("**/*",async route => {
 });
 const frame=page.frameLocator("iframe");
 const $=selector=>frame.locator(selector);
+// Run the packaged entry with Magpie's scripts-only sandbox. A 204 navigation
+// keeps the old document alive, like a failed handoff in desktop WebKit.
+async function checkLauncher() {
+  const launcher = await browser.newPage();
+  launcher.setDefaultTimeout(5000);
+  const host = "http://localhost:3456";
+  const entry = host + "/page/";
+  const policy = "sandbox allow-scripts; default-src 'none'; connect-src 'none'; script-src " + entry + "; style-src 'unsafe-inline'";
+  const attempts = [];
+  let bridge = "pending";
+  await launcher.route("**/*", async route => {
+    const url = new URL(route.request().url());
+    if (url.href === host + "/") return route.fulfill({contentType:"text/html",
+      body:'<iframe sandbox="allow-scripts" src="/page/index.html"></iframe>'});
+    if (url.href === entry + "index.html") return route.fulfill({
+      path:join(uiDir,"../page/index.html"), headers:{"content-security-policy":policy},
+    });
+    if (url.href === entry + "launch.js") return route.fulfill({path:join(uiDir,"../page/launch.js")});
+    if (url.href === entry + "_magpie/bridge.js") {
+      const ready = bridge === "pending" ? "new Promise(() => {})" : "Promise.resolve({dark:true})";
+      return route.fulfill({contentType:"text/javascript", body:`window.magpie = {ready:${ready},service:"http://localhost:4397/"};
+        document.documentElement.style.setProperty("--magpie-accent", "#123abc");`});
+    }
+    if (url.origin !== base || url.pathname !== "/") throw Error("Unexpected launcher request");
+    attempts.push(url.href);
+    if (bridge === "waiting") return route.fulfill({status:204});
+    return route.fulfill({contentType:"text/html; charset=utf-8",body:"<p>已连接</p>"});
+  });
+  try {
+    await launcher.goto(host);
+    const view = launcher.frameLocator("iframe");
+    const retry = view.getByRole("link",{name:"重新连接"});
+    await view.getByText(/等待 Magpie 响应超时/).waitFor({timeout:8500});
+    assert.equal(attempts.length, 0);
+    bridge = "waiting";
+    await retry.click();
+    await view.getByText("正在连接玉衡本机服务…").waitFor();
+    await view.getByText(/玉衡本机服务未响应/).waitFor({timeout:12000});
+    assert.equal(attempts.length, 3);
+    bridge = "ready";
+    await retry.click();
+    await view.getByText("已连接").waitFor();
+    assert.deepEqual(attempts, Array(4).fill(base + "/?theme=dark&accent=%23123abc"));
+  } finally {
+    await launcher.close();
+  }
+}
 const divider = $('.sidebar-divider[role="separator"]');
 const sidebarWidth = () => $(".sidebar").evaluate(s=>s.offsetWidth);
 async function checkButtonHover(selector) {
@@ -416,6 +463,7 @@ async function screenshot(name){
   assert.deepEqual(result,{overflow:0,invalid:[]},name+" "+JSON.stringify(result));
 }
 try {
+  await checkLauncher();
   await page.goto("http://localhost:3456/?theme=light");
   await $("body.ready").waitFor();
   assert.equal(await $("title").textContent(),"玉衡");
