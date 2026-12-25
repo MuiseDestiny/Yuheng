@@ -181,7 +181,7 @@ export function intelligenceView({ui,node,svgNode,icon,platform,configs,selected
     const {chart,draw} = radar(svgNode);
     const legend = node("div","iq-legend");
     const columns = node("div","iq-columns");
-    for (const label of [shared ? "供应商" : "模型 / 来源","答对","每题耗时","Token","得分"]) {
+    for (const label of [shared ? "供应商" : "模型 / 来源","答题进度","答对","答错","每题耗时","Token","得分"]) {
       columns.append(node("span","",label));
     }
     legend.append(columns);
@@ -223,18 +223,30 @@ export function intelligenceView({ui,node,svgNode,icon,platform,configs,selected
       const target = node("span","iq-route");
       target.append(node("span","iq-swatch"),providerMark(info,platform,node,icon),identity);
       const grade = node("strong","iq-grade");
+      const progress = node("span","iq-progress");
+      const completed = node("span","iq-completed");
+      const pending = node("small","iq-pending");
+      const track = node("span","iq-progress-track");
+      track.setAttribute("aria-hidden","true");
+      const passed = node("span","iq-passed");
+      const missed = node("span","iq-missed");
+      const failed = node("span","iq-failed");
+      track.append(passed,missed,failed);
+      progress.append(completed,pending,track);
       const correct = node("span","iq-correct");
+      const wrong = node("span","iq-wrong");
       const time = node("span","iq-time");
       const tokens = node("span","iq-tokens");
       const failure = node("small","iq-failure");
-      entry.append(target,correct,time,tokens,grade,failure);
+      entry.append(target,progress,correct,wrong,time,tokens,grade,failure);
       legend.append(entry);
       for (const event of ["pointerenter","pointerleave","focus","blur"]) entry.addEventListener(event,redraw);
       entry.addEventListener("click",()=>{
         entry.setAttribute("aria-pressed",String(entry.getAttribute("aria-pressed") !== "true"));
         redraw();
       });
-      return {entry,name,shortName:shared ? info.source : config.name,grade,correct,time,tokens,failure,answers:item.answers};
+      return {entry,name,shortName:shared ? info.source : config.name,grade,correct,wrong,time,tokens,
+        completed,pending,passed,missed,failed,failure,answers:item.answers};
     });
     function redraw() {
       const ready = rows.filter(row=>row.metrics.score !== null);
@@ -258,7 +270,7 @@ export function intelligenceView({ui,node,svgNode,icon,platform,configs,selected
     const colors = new Map();
     function paint(running) {
       for (const row of rows) {
-        const {entry,grade,correct,time,tokens,failure,answers,name} = row;
+        const {entry,grade,correct,wrong,time,tokens,failure,answers,name} = row;
         const score = intelligenceScore(questions,answers);
         row.metrics = score;
         const failures = answers.length - score.answered;
@@ -268,14 +280,25 @@ export function intelligenceView({ui,node,svgNode,icon,platform,configs,selected
         row.color = done ? colors.get(profile) : "var(--line-strong)";
         entry.style.setProperty("--series",row.color);
         entry.disabled = !done;
-        grade.textContent = done ? Number(score.score.toFixed(1)) + " 分" : running && answers.length < questions.length ? `${answers.length}/${questions.length}` : "未完成";
-        correct.textContent = score.correct + "/" + questions.length;
+        const remaining = questions.length - answers.length;
+        const incorrect = score.answered - score.correct;
+        grade.textContent = done ? Number(score.score.toFixed(1)) + " 分" : "未完成";
+        if (running && remaining) grade.textContent = "进行中";
+        row.completed.textContent = answers.length + "/" + questions.length;
+        row.pending.textContent = remaining ? (running ? "待答 " : "未答 ") + remaining : "";
+        row.passed.style.width = score.correct * 100 / questions.length + "%";
+        row.missed.style.width = incorrect * 100 / questions.length + "%";
+        row.failed.style.width = failures * 100 / questions.length + "%";
+        correct.textContent = String(score.correct);
+        wrong.textContent = String(incorrect);
+        wrong.toggleAttribute("data-zero",incorrect === 0);
         time.textContent = formatFirstTokenDelay(score.averageMs);
         tokens.textContent = score.tokens?.toLocaleString() ?? "—";
         failure.textContent = failures ? failures + " 题请求失败" : "";
         const breakdown = score.axes.map((axis,i)=>dimensions[i]+" "+axis.correct+"/"+axis.total).join("，");
         entry.title = name + "\n" + breakdown + (done ? "\n点击切换曲线" : "");
-        entry.setAttribute("aria-label",[name,grade.textContent,"答对 " + correct.textContent,
+        entry.setAttribute("aria-label",[name,grade.textContent,"已返回 " + row.completed.textContent,
+          row.pending.textContent,"答对 " + correct.textContent,"答错 " + wrong.textContent,
           "每题耗时 " + time.textContent,"Token " + tokens.textContent,failure.textContent,breakdown].filter(Boolean).join("，"));
       }
       redraw();

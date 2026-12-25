@@ -976,9 +976,8 @@ body .sidebar input.model-search { height: 30px; min-height: 30px; }
 .iq-intro { margin:10px 0 6px; color:var(--secondary); line-height:1.8; }
 .iq-muted, .iq-head label { font-size:11px; color:var(--muted); line-height:1.65; }
 .iq-head input[type=checkbox] { width:13px; height:13px; }
-.iq-tools button, .tl-header .tl-archive { padding:4px; font-size:11px; gap:4px; height:auto; min-height:24px; }
+.iq-tools button { padding:4px; font-size:11px; gap:4px; height:auto; min-height:24px; }
 .tl-header { flex-wrap:wrap; }
-.tl-header .tl-archive { color:var(--link); }
 .tl-run[data-kind=intelligence] .tl-detail { margin-left:0; }
 .tl-detail .iq-comparison { border:0; padding:0; box-shadow:none; }
 .iq-comparison { container:comparison / inline-size; }
@@ -1006,11 +1005,21 @@ body .sidebar input.model-search { height: 30px; min-height: 30px; }
 .iq-track span { background:var(--bar); }
 .iq-legend { min-width:0; }
 .iq-entry, .iq-columns {
-  display:grid; grid-template-columns:minmax(0,1fr) 11% 16% 15% 14%; gap:8px;
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(94px,18%) 6% 6% 12% 11% 11%; gap:8px;
   align-items:center; text-align:right; width:100%; padding:6px 8px; white-space:nowrap;
 }
 .iq-columns { font:11px/16px var(--font); color:var(--muted); }
 .iq-columns span:first-child { text-align:left; padding-left:2px; }
+.iq-columns span:nth-child(2) { text-align:left; }
+.iq-progress { display:grid; grid-template-columns:auto 1fr; align-items:center; gap:3px; text-align:left; }
+.iq-completed { color:var(--ink); font-weight:550; }
+.iq-entry .iq-pending { text-align:right; }
+.iq-progress-track { display:flex; grid-column:1/-1; border-radius:3px; overflow:hidden; height:4px; background:var(--line); }
+.iq-passed { background:var(--success); }
+.iq-missed { background:var(--error); }
+.iq-failed { background:var(--warning); }
+.iq-correct { color:var(--success); }
+.iq-wrong:not([data-zero]) { color:var(--error); }
 .iq-entry {
   border:0; border-top:1px solid var(--line); background:transparent; color:var(--secondary);
   text-align:right; font:12px/1.5 var(--font); font-variant-numeric:tabular-nums;
@@ -1038,7 +1047,7 @@ body .sidebar input.model-search { height: 30px; min-height: 30px; }
   .iq-dimensions { gap:5px; }
   .iq-axis-row { gap:5px; }
   .iq-radar text { font-size:16px; }
-  .iq-entry,.iq-columns { grid-template-columns:minmax(0,1fr) 34px 56px 52px 51px; gap:5px; padding:7px 3px; font-size:11px; }
+  .iq-entry,.iq-columns { grid-template-columns:minmax(0,1fr) 85px 26px 26px 50px 50px 49px; gap:5px; padding:7px 3px; font-size:11px; }
   .iq-identity { display:block; }
   .iq-identity strong:not(:only-child) { max-width:100%; }
   .iq-grade { font-size:12px; }
@@ -1050,13 +1059,18 @@ body .sidebar input.model-search { height: 30px; min-height: 30px; }
   .iq-dimensions { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 12px; }
   .iq-dimensions .iq-head { grid-column:1/-1; }
   .iq-axis-row { grid-template-columns:4em 1fr 32px; }
+}
+@container comparison (max-width:455px) {
   .iq-columns { display:none; }
-  .iq-entry { grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; padding:9px 3px; text-align:left; }
+  .iq-entry { grid-template-columns:minmax(90px,1fr) auto auto; gap:7px 12px; padding:10px 3px; text-align:left; }
   .iq-route { grid-column:1/3; }
   .iq-grade { grid-area:1/3; text-align:right; }
-  .iq-time { text-align:center; }
+  .iq-progress { grid-column:1; }
+  .iq-time { grid-column:1; }
+  .iq-tokens { grid-column:2/4; }
   .iq-tokens { text-align:right; }
   .iq-correct::before { content:"答对 "; }
+  .iq-wrong::before { content:"答错 "; }
   .iq-time::before { content:"每题 "; }
   .iq-tokens::after { content:" Tokens"; }
 }

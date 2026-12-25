@@ -66,9 +66,6 @@ export function mountTimeline(workspace, { platform, node, icon, drawingPreview,
   const title = node("header","tl-header");
   const count = node("span","tl-count");
   title.append(node("h2","","测试时间线"),count,node("small","","仅保存在本机"));
-  const archive = node("button","subtle-button tl-archive","旧体检记录");
-  archive.hidden = true;
-  title.append(archive);
   const list = node("div","tl-list");
   const message = node("p","tl-message","正在读取记录…");
   message.setAttribute("role","status");
@@ -274,12 +271,10 @@ export function mountTimeline(workspace, { platform, node, icon, drawingPreview,
     }
   }
   more.addEventListener("click",() => void load(!failed));
-  function changeKind(next) {
+  document.querySelector(".mode-switch").addEventListener("change",()=>{
+    const next = category();
     if (kind === next) return;
     kind = next;
-    archive.hidden = category() !== "intelligence";
-    archive.textContent = kind === "audit" ? "返回智力测试" : "旧体检记录";
-    title.querySelector("h2").textContent = kind === "audit" ? "旧体检记录" : "测试时间线";
     clearTimeout(timer);
     seen.clear();
     list.replaceChildren();
@@ -287,10 +282,8 @@ export function mountTimeline(workspace, { platform, node, icon, drawingPreview,
     message.textContent = "正在读取记录…";
     more.hidden = true;
     void load();
-  }
-  archive.addEventListener("click",()=>changeKind(kind === "audit" ? category() : "audit"));
-  document.querySelector(".mode-switch").addEventListener("change",()=>changeKind(category()));
-  platform.refreshTimeline = () => kind === "audit" ? changeKind(category()) : void load();
+  });
+  platform.refreshTimeline = () => void load();
   platform.refreshRankings = () => void rankings.load(category());
   platform.refreshTimeline();
 }

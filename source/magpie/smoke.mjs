@@ -80,6 +80,24 @@ await page.addInitScript(() => {
   const timer = window.setTimeout;
   window.setTimeout = (fn,ms,...args) => timer(fn,ms === 12000 ? 50 : ms===6000 && window.fastUndo ? 400 : ms,...args);
   window.fetch = async (url, init) => {
+    if (url.pathname === "/api/intelligence" && window.quizProgress) {
+      const {configs} = JSON.parse(init.body);
+      const questions = window.quizProgress;
+      return new Response(new ReadableStream({
+        start(controller) {
+          const send = event=>controller.enqueue(new TextEncoder().encode(JSON.stringify(event)+"\n"));
+          send({type:"start",questions});
+          configs.forEach(({id},route)=>{
+            const count = route === 0 ? 32 : 36;
+            for (let index=0; index<count; index++) {
+              const response = {correct:route !== 0 || index<26,ms:6670,tokens:3700,text:"答卷"};
+              if (route===2 && index===0) response.error = "超时";
+              send({type:"answer",id,index,response});
+            }
+          });
+        },
+      }));
+    }
     if (url.pathname === "/api/intelligence" && window.pauseQuiz) {
       window.pauseQuiz = false;
       return new Promise((resolve,reject)=>init.signal.addEventListener("abort",()=>reject(init.signal.reason),{once:true}));
@@ -1390,9 +1408,8 @@ try {
   await leaderboard.getByText("66.7",{exact:true}).waitFor();
   assert.equal(intelligenceCalls.length,12);
   await iqEntry.locator(".tl-summary").click();
-  await $(".tl-archive").click();
-  await $(".tl-header h2").getByText("旧体检记录").waitFor();
-  await $(".tl-archive").click();
+  assert.equal(await $(".tl-archive").count(),0);
+  assert.equal(await $(".tl-header h2").innerText(),"测试时间线");
   await $("label[for=modePelican]").click();
   await art.locator(".tl-summary").click();
   await art.locator(".tl-art img").nth(1).waitFor();
@@ -2062,6 +2079,26 @@ try {
     await iq.locator(".iq-comparison").evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}));
     await screenshot("intelligence-six-"+width+"-"+theme);
   }
+  await $("body").evaluate((body,questions)=>{window.quizProgress=questions;},createPaper(36));
+  await iq.locator(".iq-levels label").last().click();
+  await $("#intelligenceStart").click();
+  const progressRow = iq.locator(".iq-entry").first();
+  await progressRow.getByText("32/36",{exact:true}).waitFor();
+  assert.equal(await progressRow.locator(".iq-correct").textContent(),"26");
+  assert.equal(await progressRow.locator(".iq-wrong").textContent(),"6");
+  assert.equal(await progressRow.locator(".iq-pending").textContent(),"待答 4");
+  assert.equal(await progressRow.locator(".iq-grade").textContent(),"进行中");
+  assert.equal(await iq.locator(".iq-grade").nth(1).textContent(),"100 分");
+  assert.equal(await iq.locator(".iq-wrong").nth(2).textContent(),"0");
+  assert.equal(await iq.locator(".iq-failure").nth(2).textContent(),"1 题请求失败");
+  for (const width of [360,740,880,1040]) {
+    await page.setViewportSize({width,height:640});
+    await progressRow.evaluate(row=>row.scrollIntoView({block:"center",behavior:"instant"}));
+    await screenshot("iq-progress-"+width);
+  }
+  await page.keyboard.press("Escape");
+  await progressRow.getByText("未答 4",{exact:true}).waitFor();
+  assert.equal(await progressRow.locator(".iq-grade").textContent(),"未完成");
   assert.ok(errors.length<=1 && errors.every(text=>text.includes("403")),JSON.stringify(errors));
   console.log("UI smoke passed");
 } catch(e) {

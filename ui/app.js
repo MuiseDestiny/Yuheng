@@ -18038,7 +18038,7 @@ function intelligenceView({ ui: ui2, node: node2, svgNode: svgNode2, icon: icon2
     const { chart, draw } = radar(svgNode2);
     const legend = node2("div", "iq-legend");
     const columns = node2("div", "iq-columns");
-    for (const label of [shared ? "\u4F9B\u5E94\u5546" : "\u6A21\u578B / \u6765\u6E90", "\u7B54\u5BF9", "\u6BCF\u9898\u8017\u65F6", "Token", "\u5F97\u5206"]) {
+    for (const label of [shared ? "\u4F9B\u5E94\u5546" : "\u6A21\u578B / \u6765\u6E90", "\u7B54\u9898\u8FDB\u5EA6", "\u7B54\u5BF9", "\u7B54\u9519", "\u6BCF\u9898\u8017\u65F6", "Token", "\u5F97\u5206"]) {
       columns.append(node2("span", "", label));
     }
     legend.append(columns);
@@ -18080,18 +18080,45 @@ function intelligenceView({ ui: ui2, node: node2, svgNode: svgNode2, icon: icon2
       const target = node2("span", "iq-route");
       target.append(node2("span", "iq-swatch"), providerMark(info, platform2, node2, icon2), identity);
       const grade = node2("strong", "iq-grade");
+      const progress = node2("span", "iq-progress");
+      const completed = node2("span", "iq-completed");
+      const pending = node2("small", "iq-pending");
+      const track = node2("span", "iq-progress-track");
+      track.setAttribute("aria-hidden", "true");
+      const passed = node2("span", "iq-passed");
+      const missed = node2("span", "iq-missed");
+      const failed = node2("span", "iq-failed");
+      track.append(passed, missed, failed);
+      progress.append(completed, pending, track);
       const correct = node2("span", "iq-correct");
+      const wrong = node2("span", "iq-wrong");
       const time2 = node2("span", "iq-time");
       const tokens = node2("span", "iq-tokens");
       const failure = node2("small", "iq-failure");
-      entry.append(target, correct, time2, tokens, grade, failure);
+      entry.append(target, progress, correct, wrong, time2, tokens, grade, failure);
       legend.append(entry);
       for (const event of ["pointerenter", "pointerleave", "focus", "blur"]) entry.addEventListener(event, redraw);
       entry.addEventListener("click", () => {
         entry.setAttribute("aria-pressed", String(entry.getAttribute("aria-pressed") !== "true"));
         redraw();
       });
-      return { entry, name, shortName: shared ? info.source : config.name, grade, correct, time: time2, tokens, failure, answers: item.answers };
+      return {
+        entry,
+        name,
+        shortName: shared ? info.source : config.name,
+        grade,
+        correct,
+        wrong,
+        time: time2,
+        tokens,
+        completed,
+        pending,
+        passed,
+        missed,
+        failed,
+        failure,
+        answers: item.answers
+      };
     });
     function redraw() {
       const ready = rows.filter((row) => row.metrics.score !== null);
@@ -18114,7 +18141,7 @@ function intelligenceView({ ui: ui2, node: node2, svgNode: svgNode2, icon: icon2
     const colors = /* @__PURE__ */ new Map();
     function paint(running) {
       for (const row of rows) {
-        const { entry, grade, correct, time: time2, tokens, failure, answers, name } = row;
+        const { entry, grade, correct, wrong, time: time2, tokens, failure, answers, name } = row;
         const score = intelligenceScore(questions, answers);
         row.metrics = score;
         const failures = answers.length - score.answered;
@@ -18124,8 +18151,18 @@ function intelligenceView({ ui: ui2, node: node2, svgNode: svgNode2, icon: icon2
         row.color = done ? colors.get(profile) : "var(--line-strong)";
         entry.style.setProperty("--series", row.color);
         entry.disabled = !done;
-        grade.textContent = done ? Number(score.score.toFixed(1)) + " \u5206" : running && answers.length < questions.length ? `${answers.length}/${questions.length}` : "\u672A\u5B8C\u6210";
-        correct.textContent = score.correct + "/" + questions.length;
+        const remaining = questions.length - answers.length;
+        const incorrect = score.answered - score.correct;
+        grade.textContent = done ? Number(score.score.toFixed(1)) + " \u5206" : "\u672A\u5B8C\u6210";
+        if (running && remaining) grade.textContent = "\u8FDB\u884C\u4E2D";
+        row.completed.textContent = answers.length + "/" + questions.length;
+        row.pending.textContent = remaining ? (running ? "\u5F85\u7B54 " : "\u672A\u7B54 ") + remaining : "";
+        row.passed.style.width = score.correct * 100 / questions.length + "%";
+        row.missed.style.width = incorrect * 100 / questions.length + "%";
+        row.failed.style.width = failures * 100 / questions.length + "%";
+        correct.textContent = String(score.correct);
+        wrong.textContent = String(incorrect);
+        wrong.toggleAttribute("data-zero", incorrect === 0);
         time2.textContent = formatFirstTokenDelay(score.averageMs);
         tokens.textContent = score.tokens?.toLocaleString() ?? "\u2014";
         failure.textContent = failures ? failures + " \u9898\u8BF7\u6C42\u5931\u8D25" : "";
@@ -18134,7 +18171,10 @@ function intelligenceView({ ui: ui2, node: node2, svgNode: svgNode2, icon: icon2
         entry.setAttribute("aria-label", [
           name,
           grade.textContent,
+          "\u5DF2\u8FD4\u56DE " + row.completed.textContent,
+          row.pending.textContent,
           "\u7B54\u5BF9 " + correct.textContent,
+          "\u7B54\u9519 " + wrong.textContent,
           "\u6BCF\u9898\u8017\u65F6 " + time2.textContent,
           "Token " + tokens.textContent,
           failure.textContent,
@@ -18568,9 +18608,6 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
   const title = node2("header", "tl-header");
   const count3 = node2("span", "tl-count");
   title.append(node2("h2", "", "\u6D4B\u8BD5\u65F6\u95F4\u7EBF"), count3, node2("small", "", "\u4EC5\u4FDD\u5B58\u5728\u672C\u673A"));
-  const archive = node2("button", "subtle-button tl-archive", "\u65E7\u4F53\u68C0\u8BB0\u5F55");
-  archive.hidden = true;
-  title.append(archive);
   const list = node2("div", "tl-list");
   const message = node2("p", "tl-message", "\u6B63\u5728\u8BFB\u53D6\u8BB0\u5F55\u2026");
   message.setAttribute("role", "status");
@@ -18784,12 +18821,10 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
     }
   }
   more.addEventListener("click", () => void load(!failed));
-  function changeKind(next) {
+  document.querySelector(".mode-switch").addEventListener("change", () => {
+    const next = category();
     if (kind === next) return;
     kind = next;
-    archive.hidden = category() !== "intelligence";
-    archive.textContent = kind === "audit" ? "\u8FD4\u56DE\u667A\u529B\u6D4B\u8BD5" : "\u65E7\u4F53\u68C0\u8BB0\u5F55";
-    title.querySelector("h2").textContent = kind === "audit" ? "\u65E7\u4F53\u68C0\u8BB0\u5F55" : "\u6D4B\u8BD5\u65F6\u95F4\u7EBF";
     clearTimeout(timer);
     seen.clear();
     list.replaceChildren();
@@ -18797,10 +18832,8 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
     message.textContent = "\u6B63\u5728\u8BFB\u53D6\u8BB0\u5F55\u2026";
     more.hidden = true;
     void load();
-  }
-  archive.addEventListener("click", () => changeKind(kind === "audit" ? category() : "audit"));
-  document.querySelector(".mode-switch").addEventListener("change", () => changeKind(category()));
-  platform2.refreshTimeline = () => kind === "audit" ? changeKind(category()) : void load();
+  });
+  platform2.refreshTimeline = () => void load();
   platform2.refreshRankings = () => void rankings2.load(category());
   platform2.refreshTimeline();
 }
