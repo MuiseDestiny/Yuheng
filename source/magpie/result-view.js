@@ -53,12 +53,12 @@ export function targetInfo(config, platform, returnedModel = config.model) {
   const info = platform.directory.get(config.model);
   const account = platform.accounts.get(config.id);
   const model = config.model.slice(config.model.indexOf("/") + 1);
-  const source = info?.source || info?.provider || "Magpie";
+  const source = info?.source || info?.provider || (config.model.includes("/") && config.model.split("/")[0]) || "Magpie";
   const route = account?.label || (config.id.startsWith("acct-") ? "指定账号" : info?.routing ? "" : "自动分配");
   const routeLabel = [source,route].filter(Boolean).join(" · ");
   const subtitle = config.name === model ? routeLabel : routeLabel + " · " + model;
   const title = [config.model,returnedModel !== config.model && "返回模型 " + returnedModel,subtitle].filter(Boolean).join("\n");
-  return { routeLabel,subtitle,title,paused:account?.enabled === false, provider:info?.provider, routing:info?.routing };
+  return { source,route,routeLabel,subtitle,title,paused:account?.enabled === false, provider:info?.provider, routing:info?.routing };
 }
 
 // Keep the answer and expanded reasoning mounted during streaming updates.

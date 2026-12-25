@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createService } from "./service.mjs";
 import { createTimeline } from "./timeline.mjs";
+import { createPaper } from "./intelligence.js";
 import { BENCHMARK, SVG_BENCHMARK } from "../public/benchmark.js";
 import { gatewayRequester } from "./gateway.mjs";
 import { fileURLToPath } from "node:url";
@@ -1967,7 +1968,8 @@ try {
   await iq.locator(".iq-levels label").nth(1).click();
   await $("#intelligenceStart").click();
   await iq.locator(".iq-question").nth(17).waitFor({state:"attached"});
-  assert.equal(await iq.locator(".iq-series").count(),3);
+  assert.equal(await iq.locator(".iq-entry:enabled").count(),3);
+  assert.equal(await iq.locator(".iq-series").count(),2,"identical profiles share one outline");
   assert.equal(intelligenceCalls.length,84);
   assert.equal(new Set(intelligenceCalls.slice(30).map(c=>c.prompt)).size,18);
   await page.setViewportSize({width:1010,height:760});
@@ -2022,6 +2024,39 @@ try {
     await checkProviderLogo($("#svgResults .svg-result-heading:has(.target-source:has-text('alpha'))").first());
     await heading.scrollIntoViewIfNeeded();
     await screenshot("openai-"+theme);
+  }
+  const iqRoutes = ["alpha","beta","gamma","delta","epsilon","openai"].map(id=>({id,model:id+"/gpt-demo"}));
+  for (const route of iqRoutes) if (!fixtures.includes(route.model)) fixtures.push(route.model);
+  const questions = createPaper(6);
+  const sharedRun = await timeline.begin("intelligence",iqRoutes,{questions},new Map());
+  for (const [i,route] of iqRoutes.entries()) {
+    for (const [index,q] of questions.entries()) {
+      const correct = i !== 0 || index !== 0;
+      sharedRun.capture({type:"answer",id:route.id,index,response:{correct,text:correct?q.answer:"错答",ms:2460+i*250,tokens:i===2?4499:122}});
+    }
+  }
+  await sharedRun.finish(false);
+  for (const [theme,width] of [["light",880],["dark",880],["light",360]]) {
+    await page.setViewportSize({width,height:600});
+    await page.goto("http://localhost:3456/?theme="+theme);
+    await $("body.ready").waitFor();
+    await $("label[for=modeIntelligence]").click();
+    await iq.locator(".iq-entry").nth(5).waitFor();
+    assert.match(await iq.locator(".iq-model").innerText(),/^gpt-demo/);
+    assert.equal(await iq.locator(".iq-entry:enabled").count(),6);
+    assert.equal(await iq.locator(".iq-series").count(),2);
+    assert.equal(await iq.locator(".iq-axis-row").first().locator("span").last().textContent(),"83%");
+    assert.equal(await iq.locator(".iq-tokens").nth(2).textContent(),"26,994");
+    assert.ok(await iq.locator(".iq-legend").evaluate(el=>el.scrollHeight<=el.clientHeight+1));
+    await iq.locator(".iq-entry").first().click();
+    assert.equal(await iq.locator(".iq-series").count(),1);
+    assert.equal(await iq.locator('.iq-entry[aria-pressed=true]').count(),5);
+    await iq.locator(".iq-reset").click();
+    assert.equal(await iq.locator(".iq-series").count(),2);
+    assert.equal(await iq.locator('.iq-entry[aria-pressed=true]').count(),6);
+    await page.mouse.move(1,1);
+    await iq.locator(".iq-comparison").evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}));
+    await screenshot("intelligence-six-"+width+"-"+theme);
   }
   assert.ok(errors.length<=1 && errors.every(text=>text.includes("403")),JSON.stringify(errors));
   console.log("UI smoke passed");

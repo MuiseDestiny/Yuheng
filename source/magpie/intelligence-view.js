@@ -31,21 +31,28 @@ function radar(svgNode) {
     labels.forEach((label,i)=>{
       label.textContent = dimensions[i];
       if (!focus) return;
-      const axis = focus.score.axes[i];
+      const axis = focus.metrics.axes[i];
       const value = svgNode("tspan",{x:label.getAttribute("x"),dy:i === 3 ? -14 : 15,fill:focus.color});
       value.textContent = axis.correct + "/" + axis.total;
       label.append(value);
     });
-    for (const {name,color,score} of rows) {
-      const values = score.axes.map(axis=>axis.correct / axis.total);
+    const profiles = new Map();
+    for (const row of rows) {
+      if (!profiles.has(row.color)) profiles.set(row.color,[]);
+      profiles.get(row.color).push(row);
+    }
+    for (const members of profiles.values()) {
+      const {color,metrics} = members[0];
+      const name = members.map(row=>row.name).join("、");
+      const values = metrics.axes.map(axis=>axis.correct / axis.total);
       const group = svgNode("g",{class:"iq-series",color});
-      if (focus && focus.color !== color) group.setAttribute("opacity","0.16");
+      if (focus && !members.includes(focus)) group.setAttribute("opacity","0.16");
       group.append(svgNode("polygon",{points:polygon(values)}));
       values.forEach((value,i)=>{
         const [cx,cy] = point(i,radius*value);
         const dot = svgNode("circle",{cx,cy,r:3});
         const hint = svgNode("title");
-        hint.textContent = `${name} · ${dimensions[i]} ${score.axes[i].correct}/${score.axes[i].total}`;
+        hint.textContent = `${name} · ${dimensions[i]} ${metrics.axes[i].correct}/${metrics.axes[i].total}`;
         dot.append(hint);
         group.append(dot);
       });
@@ -161,60 +168,115 @@ export function intelligenceView({ui,node,svgNode,icon,platform,configs,selected
     const panel = node("article","iq-panel iq-comparison");
     const head = node("div","iq-head");
     const questions = run.questions;
-    const title = node("h2","",`${levels.get(questions.length)}测试 · ${questions.length} 题`);
+    const title = node("h2","","能力对比");
     const tools = node("div","iq-tools");
+    const model = run.targets[0].model.split("/").at(-1);
+    const shared = run.targets.every(item=>item.model.split("/").at(-1) === model && (!item.name || item.name === model));
+    if (shared) title.textContent = model;
+    title.className = "iq-model";
+    title.append(node("span","iq-paper",levels.get(questions.length) + "测试 · " + questions.length + " 题"));
+    title.title = title.textContent;
     head.append(title,tools);
     const overview = node("div","iq-overview");
     const {chart,draw} = radar(svgNode);
     const legend = node("div","iq-legend");
-    const note = node("p","iq-muted");
-    overview.append(chart,legend);
-    panel.append(head,overview,note);
-    const rows = run.targets.map((item,i)=>{
+    const columns = node("div","iq-columns");
+    for (const label of [shared ? "供应商" : "模型 / 来源","答对","每题耗时","Token","得分"]) {
+      columns.append(node("span","",label));
+    }
+    legend.append(columns);
+    const summary = node("div","iq-dimensions");
+    const summaryHead = node("div","iq-head");
+    const summaryTitle = node("strong");
+    const reset = node("button","subtle-button iq-reset","全部显示");
+    reset.addEventListener("click",()=>{
+      for (const row of rows) row.entry.setAttribute("aria-pressed","true");
+      redraw();
+      rows.find(row=>!row.entry.disabled)?.entry.focus({preventScroll:true});
+    });
+    summaryHead.append(summaryTitle,reset);
+    summary.append(summaryHead);
+    const bars = dimensions.map(label=>{
+      const line = node("div","iq-axis-row");
+      const track = node("span","iq-track");
+      const fill = node("span");
+      const count = node("span");
+      track.append(fill);
+      line.append(node("span","",label),track,count);
+      summary.append(line);
+      return {fill,count};
+    });
+    overview.append(chart,summary);
+    panel.append(head,overview,legend);
+    const rows = run.targets.map(item=>{
       const id = item.account || item.id || "";
       const config = {id,model:item.model,name:item.name || item.model.split("/").at(-1)};
       const info = targetInfo(config,platform);
       const name = config.name + " · " + info.subtitle;
-      const color = `var(--iq-${i})`;
       const entry = node("button","iq-entry");
-      entry.style.setProperty("--series",color);
       entry.setAttribute("aria-pressed","true");
       const identity = node("span","iq-identity");
-      identity.append(node("strong","",config.name),node("small","",info.subtitle));
+      const route = id.startsWith("acct-") ? info.route : "";
+      const secondary = shared ? route : [info.source,route].filter(Boolean).join(" · ");
+      identity.append(node("strong","",shared ? info.source : config.name));
+      if (secondary) identity.append(node("small","",secondary));
+      const target = node("span","iq-route");
+      target.append(node("span","iq-swatch"),providerMark(info,platform,node,icon),identity);
       const grade = node("strong","iq-grade");
-      const facts = node("small","iq-facts");
-      entry.append(node("span","iq-swatch"),providerMark(info,platform,node,icon),identity,grade,facts);
+      const correct = node("span","iq-correct");
+      const time = node("span","iq-time");
+      const tokens = node("span","iq-tokens");
+      const failure = node("small","iq-failure");
+      entry.append(target,correct,time,tokens,grade,failure);
       legend.append(entry);
       for (const event of ["pointerenter","pointerleave","focus","blur"]) entry.addEventListener(event,redraw);
       entry.addEventListener("click",()=>{
         entry.setAttribute("aria-pressed",String(entry.getAttribute("aria-pressed") !== "true"));
         redraw();
       });
-      return {entry,name,color,grade,facts,answers:item.answers};
+      return {entry,name,shortName:shared ? info.source : config.name,grade,correct,time,tokens,failure,answers:item.answers};
     });
     function redraw() {
-      const ready = rows.filter(row=>row.score.score !== null);
+      const ready = rows.filter(row=>row.metrics.score !== null);
       const shown = ready.filter(row=>row.entry.getAttribute("aria-pressed")==="true");
       const focus = shown.find(row=>row.entry.matches(":hover")) || shown.find(row=>row.entry.matches(":focus-visible"));
       draw(shown,focus);
-      note.textContent = ready.length ? "悬停或聚焦模型查看各维度答对题数，点击可隐藏或显示曲线。" : "完成整份试卷后显示雷达图和百分制得分。";
+      reset.hidden = shown.length === ready.length;
+      const compared = focus ? [focus] : shown;
+      summaryTitle.textContent = focus ? focus.shortName : shown.length ? "平均正确率 · " + shown.length + " 个目标" : ready.length ? "已隐藏全部曲线" : "等待完整答卷";
+      summary.style.setProperty("--bar",focus?.color || "var(--link)");
+      bars.forEach(({fill,count},i)=>{
+        const correct = compared.reduce((sum,row)=>sum+row.metrics.axes[i].correct,0);
+        const total = compared.reduce((sum,row)=>sum+row.metrics.axes[i].total,0);
+        const percent = total ? Math.round(correct*100/total) : 0;
+        fill.style.width = percent + "%";
+        count.textContent = total ? percent + "%" : "—";
+        count.title = correct + "/" + total;
+      });
     }
+    // Assign once per distinct profile so late answers never recolor earlier results.
+    const colors = new Map();
     function paint(running) {
       for (const row of rows) {
-        const {entry,grade,facts,answers,name} = row;
-        const score = row.score = intelligenceScore(questions,answers);
+        const {entry,grade,correct,time,tokens,failure,answers,name} = row;
+        const score = intelligenceScore(questions,answers);
+        row.metrics = score;
         const failures = answers.length - score.answered;
         const done = score.score !== null;
+        const profile = score.axes.map(axis=>axis.correct).join(",");
+        if (done && !colors.has(profile)) colors.set(profile,"var(--iq-" + colors.size + ")");
+        row.color = done ? colors.get(profile) : "var(--line-strong)";
+        entry.style.setProperty("--series",row.color);
         entry.disabled = !done;
         grade.textContent = done ? Number(score.score.toFixed(1)) + " 分" : running && answers.length < questions.length ? `${answers.length}/${questions.length}` : "未完成";
-        const fields = [`答对 ${score.correct}/${questions.length}`];
-        if (failures) fields.push(`${failures} 题请求失败`);
-        if (score.averageMs !== null) fields.push("每题 " + formatFirstTokenDelay(score.averageMs));
-        if (score.tokens !== null) fields.push(score.tokens.toLocaleString()+" Tokens");
-        facts.textContent = fields.join(" · ");
+        correct.textContent = score.correct + "/" + questions.length;
+        time.textContent = formatFirstTokenDelay(score.averageMs);
+        tokens.textContent = score.tokens?.toLocaleString() ?? "—";
+        failure.textContent = failures ? failures + " 题请求失败" : "";
         const breakdown = score.axes.map((axis,i)=>dimensions[i]+" "+axis.correct+"/"+axis.total).join("，");
-        entry.title = name + "\n" + breakdown;
-        entry.setAttribute("aria-label",[name,grade.textContent,facts.textContent,breakdown].join("，"));
+        entry.title = name + "\n" + breakdown + (done ? "\n点击切换曲线" : "");
+        entry.setAttribute("aria-label",[name,grade.textContent,"答对 " + correct.textContent,
+          "每题耗时 " + time.textContent,"Token " + tokens.textContent,failure.textContent,breakdown].filter(Boolean).join("，"));
       }
       redraw();
     }
@@ -232,7 +294,7 @@ export function intelligenceView({ui,node,svgNode,icon,platform,configs,selected
       const save = node("button","subtle-button");
       save.append(icon("arrow-down-to-line"),"导出");
       save.addEventListener("click",()=>void platform.exportFile("intelligence",{
-        at:run.at,questions,targets:run.targets.map(({model,account,answers},index)=>({model,account,answers,score:rows[index].score})),
+        at:run.at,questions,targets:run.targets.map(({model,account,answers},index)=>({model,account,answers,score:rows[index].metrics})),
       },showToast));
       tools.append(save);
       panel.append(review(node,icon,questions,rows));

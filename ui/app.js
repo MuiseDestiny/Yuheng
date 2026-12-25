@@ -17303,12 +17303,12 @@ function targetInfo(config, platform2, returnedModel = config.model) {
   const info = platform2.directory.get(config.model);
   const account = platform2.accounts.get(config.id);
   const model = config.model.slice(config.model.indexOf("/") + 1);
-  const source = info?.source || info?.provider || "Magpie";
+  const source = info?.source || info?.provider || config.model.includes("/") && config.model.split("/")[0] || "Magpie";
   const route = account?.label || (config.id.startsWith("acct-") ? "\u6307\u5B9A\u8D26\u53F7" : info?.routing ? "" : "\u81EA\u52A8\u5206\u914D");
   const routeLabel = [source, route].filter(Boolean).join(" \xB7 ");
   const subtitle = config.name === model ? routeLabel : routeLabel + " \xB7 " + model;
   const title = [config.model, returnedModel !== config.model && "\u8FD4\u56DE\u6A21\u578B " + returnedModel, subtitle].filter(Boolean).join("\n");
-  return { routeLabel, subtitle, title, paused: account?.enabled === false, provider: info?.provider, routing: info?.routing };
+  return { source, route, routeLabel, subtitle, title, paused: account?.enabled === false, provider: info?.provider, routing: info?.routing };
 }
 function mountResultDetail({ ui: ui2, node: node2, icon: icon2, platform: platform2, formatCount: formatCount2, formatMoney: formatMoney2, verdictBadge: verdictBadge2 }) {
   const { resultDialog: dialog, resultDialogHeading: heading, resultDetailModel: subtitle, resultDetailMeta: meta } = ui2;
@@ -17884,21 +17884,28 @@ function radar(svgNode2) {
     labels2.forEach((label, i2) => {
       label.textContent = dimensions[i2];
       if (!focus) return;
-      const axis = focus.score.axes[i2];
+      const axis = focus.metrics.axes[i2];
       const value = svgNode2("tspan", { x: label.getAttribute("x"), dy: i2 === 3 ? -14 : 15, fill: focus.color });
       value.textContent = axis.correct + "/" + axis.total;
       label.append(value);
     });
-    for (const { name, color, score } of rows) {
-      const values = score.axes.map((axis) => axis.correct / axis.total);
+    const profiles = /* @__PURE__ */ new Map();
+    for (const row of rows) {
+      if (!profiles.has(row.color)) profiles.set(row.color, []);
+      profiles.get(row.color).push(row);
+    }
+    for (const members of profiles.values()) {
+      const { color, metrics } = members[0];
+      const name = members.map((row) => row.name).join("\u3001");
+      const values = metrics.axes.map((axis) => axis.correct / axis.total);
       const group = svgNode2("g", { class: "iq-series", color });
-      if (focus && focus.color !== color) group.setAttribute("opacity", "0.16");
+      if (focus && !members.includes(focus)) group.setAttribute("opacity", "0.16");
       group.append(svgNode2("polygon", { points: polygon(values) }));
       values.forEach((value, i2) => {
         const [cx, cy] = point(i2, radius * value);
         const dot = svgNode2("circle", { cx, cy, r: 3 });
         const hint = svgNode2("title");
-        hint.textContent = `${name} \xB7 ${dimensions[i2]} ${score.axes[i2].correct}/${score.axes[i2].total}`;
+        hint.textContent = `${name} \xB7 ${dimensions[i2]} ${metrics.axes[i2].correct}/${metrics.axes[i2].total}`;
         dot.append(hint);
         group.append(dot);
       });
@@ -18018,60 +18025,121 @@ function intelligenceView({ ui: ui2, node: node2, svgNode: svgNode2, icon: icon2
     const panel = node2("article", "iq-panel iq-comparison");
     const head = node2("div", "iq-head");
     const questions = run.questions;
-    const title = node2("h2", "", `${levels.get(questions.length)}\u6D4B\u8BD5 \xB7 ${questions.length} \u9898`);
+    const title = node2("h2", "", "\u80FD\u529B\u5BF9\u6BD4");
     const tools = node2("div", "iq-tools");
+    const model = run.targets[0].model.split("/").at(-1);
+    const shared = run.targets.every((item) => item.model.split("/").at(-1) === model && (!item.name || item.name === model));
+    if (shared) title.textContent = model;
+    title.className = "iq-model";
+    title.append(node2("span", "iq-paper", levels.get(questions.length) + "\u6D4B\u8BD5 \xB7 " + questions.length + " \u9898"));
+    title.title = title.textContent;
     head.append(title, tools);
     const overview = node2("div", "iq-overview");
     const { chart, draw } = radar(svgNode2);
     const legend = node2("div", "iq-legend");
-    const note = node2("p", "iq-muted");
-    overview.append(chart, legend);
-    panel.append(head, overview, note);
-    const rows = run.targets.map((item, i2) => {
+    const columns = node2("div", "iq-columns");
+    for (const label of [shared ? "\u4F9B\u5E94\u5546" : "\u6A21\u578B / \u6765\u6E90", "\u7B54\u5BF9", "\u6BCF\u9898\u8017\u65F6", "Token", "\u5F97\u5206"]) {
+      columns.append(node2("span", "", label));
+    }
+    legend.append(columns);
+    const summary = node2("div", "iq-dimensions");
+    const summaryHead = node2("div", "iq-head");
+    const summaryTitle = node2("strong");
+    const reset = node2("button", "subtle-button iq-reset", "\u5168\u90E8\u663E\u793A");
+    reset.addEventListener("click", () => {
+      for (const row of rows) row.entry.setAttribute("aria-pressed", "true");
+      redraw();
+      rows.find((row) => !row.entry.disabled)?.entry.focus({ preventScroll: true });
+    });
+    summaryHead.append(summaryTitle, reset);
+    summary.append(summaryHead);
+    const bars = dimensions.map((label) => {
+      const line = node2("div", "iq-axis-row");
+      const track = node2("span", "iq-track");
+      const fill = node2("span");
+      const count3 = node2("span");
+      track.append(fill);
+      line.append(node2("span", "", label), track, count3);
+      summary.append(line);
+      return { fill, count: count3 };
+    });
+    overview.append(chart, summary);
+    panel.append(head, overview, legend);
+    const rows = run.targets.map((item) => {
       const id = item.account || item.id || "";
       const config = { id, model: item.model, name: item.name || item.model.split("/").at(-1) };
       const info = targetInfo(config, platform2);
       const name = config.name + " \xB7 " + info.subtitle;
-      const color = `var(--iq-${i2})`;
       const entry = node2("button", "iq-entry");
-      entry.style.setProperty("--series", color);
       entry.setAttribute("aria-pressed", "true");
       const identity = node2("span", "iq-identity");
-      identity.append(node2("strong", "", config.name), node2("small", "", info.subtitle));
+      const route = id.startsWith("acct-") ? info.route : "";
+      const secondary = shared ? route : [info.source, route].filter(Boolean).join(" \xB7 ");
+      identity.append(node2("strong", "", shared ? info.source : config.name));
+      if (secondary) identity.append(node2("small", "", secondary));
+      const target = node2("span", "iq-route");
+      target.append(node2("span", "iq-swatch"), providerMark(info, platform2, node2, icon2), identity);
       const grade = node2("strong", "iq-grade");
-      const facts = node2("small", "iq-facts");
-      entry.append(node2("span", "iq-swatch"), providerMark(info, platform2, node2, icon2), identity, grade, facts);
+      const correct = node2("span", "iq-correct");
+      const time2 = node2("span", "iq-time");
+      const tokens = node2("span", "iq-tokens");
+      const failure = node2("small", "iq-failure");
+      entry.append(target, correct, time2, tokens, grade, failure);
       legend.append(entry);
       for (const event of ["pointerenter", "pointerleave", "focus", "blur"]) entry.addEventListener(event, redraw);
       entry.addEventListener("click", () => {
         entry.setAttribute("aria-pressed", String(entry.getAttribute("aria-pressed") !== "true"));
         redraw();
       });
-      return { entry, name, color, grade, facts, answers: item.answers };
+      return { entry, name, shortName: shared ? info.source : config.name, grade, correct, time: time2, tokens, failure, answers: item.answers };
     });
     function redraw() {
-      const ready = rows.filter((row) => row.score.score !== null);
+      const ready = rows.filter((row) => row.metrics.score !== null);
       const shown = ready.filter((row) => row.entry.getAttribute("aria-pressed") === "true");
       const focus = shown.find((row) => row.entry.matches(":hover")) || shown.find((row) => row.entry.matches(":focus-visible"));
       draw(shown, focus);
-      note.textContent = ready.length ? "\u60AC\u505C\u6216\u805A\u7126\u6A21\u578B\u67E5\u770B\u5404\u7EF4\u5EA6\u7B54\u5BF9\u9898\u6570\uFF0C\u70B9\u51FB\u53EF\u9690\u85CF\u6216\u663E\u793A\u66F2\u7EBF\u3002" : "\u5B8C\u6210\u6574\u4EFD\u8BD5\u5377\u540E\u663E\u793A\u96F7\u8FBE\u56FE\u548C\u767E\u5206\u5236\u5F97\u5206\u3002";
+      reset.hidden = shown.length === ready.length;
+      const compared = focus ? [focus] : shown;
+      summaryTitle.textContent = focus ? focus.shortName : shown.length ? "\u5E73\u5747\u6B63\u786E\u7387 \xB7 " + shown.length + " \u4E2A\u76EE\u6807" : ready.length ? "\u5DF2\u9690\u85CF\u5168\u90E8\u66F2\u7EBF" : "\u7B49\u5F85\u5B8C\u6574\u7B54\u5377";
+      summary.style.setProperty("--bar", focus?.color || "var(--link)");
+      bars.forEach(({ fill, count: count3 }, i2) => {
+        const correct = compared.reduce((sum, row) => sum + row.metrics.axes[i2].correct, 0);
+        const total2 = compared.reduce((sum, row) => sum + row.metrics.axes[i2].total, 0);
+        const percent = total2 ? Math.round(correct * 100 / total2) : 0;
+        fill.style.width = percent + "%";
+        count3.textContent = total2 ? percent + "%" : "\u2014";
+        count3.title = correct + "/" + total2;
+      });
     }
+    const colors = /* @__PURE__ */ new Map();
     function paint(running) {
       for (const row of rows) {
-        const { entry, grade, facts, answers, name } = row;
-        const score = row.score = intelligenceScore(questions, answers);
+        const { entry, grade, correct, time: time2, tokens, failure, answers, name } = row;
+        const score = intelligenceScore(questions, answers);
+        row.metrics = score;
         const failures = answers.length - score.answered;
         const done = score.score !== null;
+        const profile = score.axes.map((axis) => axis.correct).join(",");
+        if (done && !colors.has(profile)) colors.set(profile, "var(--iq-" + colors.size + ")");
+        row.color = done ? colors.get(profile) : "var(--line-strong)";
+        entry.style.setProperty("--series", row.color);
         entry.disabled = !done;
         grade.textContent = done ? Number(score.score.toFixed(1)) + " \u5206" : running && answers.length < questions.length ? `${answers.length}/${questions.length}` : "\u672A\u5B8C\u6210";
-        const fields = [`\u7B54\u5BF9 ${score.correct}/${questions.length}`];
-        if (failures) fields.push(`${failures} \u9898\u8BF7\u6C42\u5931\u8D25`);
-        if (score.averageMs !== null) fields.push("\u6BCF\u9898 " + formatFirstTokenDelay(score.averageMs));
-        if (score.tokens !== null) fields.push(score.tokens.toLocaleString() + " Tokens");
-        facts.textContent = fields.join(" \xB7 ");
+        correct.textContent = score.correct + "/" + questions.length;
+        time2.textContent = formatFirstTokenDelay(score.averageMs);
+        tokens.textContent = score.tokens?.toLocaleString() ?? "\u2014";
+        failure.textContent = failures ? failures + " \u9898\u8BF7\u6C42\u5931\u8D25" : "";
         const breakdown = score.axes.map((axis, i2) => dimensions[i2] + " " + axis.correct + "/" + axis.total).join("\uFF0C");
-        entry.title = name + "\n" + breakdown;
-        entry.setAttribute("aria-label", [name, grade.textContent, facts.textContent, breakdown].join("\uFF0C"));
+        entry.title = name + "\n" + breakdown + (done ? "\n\u70B9\u51FB\u5207\u6362\u66F2\u7EBF" : "");
+        entry.setAttribute("aria-label", [
+          name,
+          grade.textContent,
+          "\u7B54\u5BF9 " + correct.textContent,
+          "\u6BCF\u9898\u8017\u65F6 " + time2.textContent,
+          "Token " + tokens.textContent,
+          failure.textContent,
+          breakdown
+        ].filter(Boolean).join("\uFF0C"));
       }
       redraw();
     }
@@ -18091,7 +18159,7 @@ function intelligenceView({ ui: ui2, node: node2, svgNode: svgNode2, icon: icon2
       save.addEventListener("click", () => void platform2.exportFile("intelligence", {
         at: run.at,
         questions,
-        targets: run.targets.map(({ model, account, answers }, index) => ({ model, account, answers, score: rows[index].score }))
+        targets: run.targets.map(({ model: model2, account, answers }, index) => ({ model: model2, account, answers, score: rows[index].metrics }))
       }, showToast2));
       tools.append(save);
       panel.append(review(node2, icon2, questions, rows));
