@@ -1717,6 +1717,60 @@ try {
   await $("#startTest").click();
   await $('#startTest[data-stopping="false"]').waitFor();
   assert.equal(benchmarkCalls.length,beforeResume+2,"an ambiguous test failure must not issue another request");
+  // Give the scrollport room on either side of the retry target. Retrying
+  // must keep that node mounted, then respect later wheel input.
+  await $(".model-search").fill("自动分配");
+  await sameModel.check();
+  await single.locator("input").check();
+  await $(".model-search").fill("");
+  const workspaceScroll = $(".workspace-scroll");
+  const measureTop = locator => locator.evaluate(el=>el.getBoundingClientRect().top);
+  async function checkRetry(button, anchor) {
+    await $(".timeline").evaluate(el=>{el.style.minHeight="900px";});
+    await button.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+    const y = await measureTop(button);
+    const existing = await button.elementHandle();
+    waitForBenchmark = Promise.withResolvers();
+    await button.click();
+    await $('#startTest[data-stopping="true"]').waitFor();
+    assert.ok(await existing.evaluate(el=>el.isConnected),"retry keeps the same control mounted");
+    assert.ok(Math.abs(await measureTop(button)-y)<=1,"start preserves retry position");
+    const bounds = await workspaceScroll.boundingBox();
+    await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height-35);
+    const scrollTop = await workspaceScroll.evaluate(el=>el.scrollTop);
+    await page.mouse.wheel(0,-19);
+    await workspaceScroll.evaluate(async el=>{
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    });
+    const recentScroll = await workspaceScroll.evaluate(el=>el.scrollTop);
+    assert.ok(recentScroll < scrollTop,"an upward wheel step remains in effect");
+    const moved = await measureTop(anchor);
+    waitForBenchmark.resolve();
+    waitForBenchmark = null;
+    await $('#startTest[data-stopping="false"]').waitFor();
+    assert.ok(Math.abs(await measureTop(anchor)-moved)<=1,"completion preserves the latest position");
+  }
+  assert.equal(await $("#testRows .row-model-info small:has-text('alpha') img").first().getAttribute("src"),sourceLogoData);
+  await checkRetry($("#testRows .row-actions button:last-child").last(),$("#testRows .test-row").first());
+  await $("label[for=modePelican]").click();
+  assert.equal(await $("#svgResults .target-source:has-text('alpha') img").first().getAttribute("src"),sourceLogoData);
+  await checkRetry($("#svgResults .svg-result-retry").last(),$("#svgResults .svg-result-card").first());
+  await $("label[for=modeAudit]").click();
+  const probe = $("#auditChecks .check-card").nth(5);
+  await probe.evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}));
+  const oldProbe = await probe.elementHandle();
+  const probeTop = await measureTop(probe);
+  waitForAudit = Promise.withResolvers();
+  await $("#auditStart").click();
+  await $('#auditStart[data-stopping="true"]').waitFor();
+  waitForAudit.resolve();
+  waitForAudit = null;
+  await $('#auditStart[data-stopping="false"]').waitFor();
+  assert.ok(await oldProbe.evaluate(el=>el.isConnected),"rerunning audit keeps probe cards mounted");
+  // Cards in the same grid row remain aligned with the one being read.
+  const endTop = await measureTop(probe);
+  assert.ok(Math.abs(endTop-probeTop)<=1,"audit completion moved the visible probe from "+probeTop+" to "+endTop);
+  assert.equal(await workspaceScroll.evaluate(el=>getComputedStyle(el).overscrollBehaviorY),"none");
   assert.ok(errors.length<=1 && errors.every(text=>text.includes("403")),JSON.stringify(errors));
   console.log("UI smoke passed");
 } catch(e) {

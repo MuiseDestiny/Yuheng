@@ -18255,6 +18255,40 @@ function coverageNote(report, original) {
   return "\u9002\u7528\u9879 " + s.rawOverallScore + " / " + s.totalScoreWeight + " \xB7 \u8986\u76D6 " + s.scoreCoverage + "%" + old;
 }
 
+// magpie/workspace-scroll.js
+var anchors = ".test-row, .svg-result-card, .fp-card, .check-matrix > .check-card, .ranking-list, .tl-run";
+var correction = /* @__PURE__ */ new WeakMap();
+function keepWorkspacePosition(element, render3, preferred) {
+  const scroll = element?.closest(".workspace-scroll");
+  if (!scroll || scroll.scrollTop <= 0 || !element.getClientRects().length) return render3();
+  const viewport = scroll.getBoundingClientRect();
+  const top = viewport.top + (parseFloat(getComputedStyle(scroll).scrollPaddingTop) || 0);
+  let anchor = preferred;
+  let bounds = anchor?.getBoundingClientRect();
+  if (!bounds || bounds.bottom <= top || bounds.top >= viewport.bottom) {
+    anchor = null;
+    for (const item of scroll.querySelectorAll(anchors)) {
+      const box = item.getBoundingClientRect();
+      if (box.bottom <= top || box.top >= viewport.bottom) continue;
+      if (!anchor || box.top >= top - 1) {
+        anchor = item;
+        bounds = box;
+      }
+      if (box.top >= top - 1) break;
+    }
+  }
+  render3();
+  if (anchor?.isConnected && anchor.getClientRects().length) {
+    const position = scroll.scrollTop;
+    const previous = correction.get(scroll);
+    const remainder = previous?.position === position && previous.anchor === anchor ? previous.remainder : 0;
+    const shift = anchor.getBoundingClientRect().top - bounds.top + remainder;
+    const pixels = Math.round(shift);
+    if (pixels) scroll.scrollTop = position + pixels;
+    correction.set(scroll, { anchor, position: scroll.scrollTop, remainder: shift - pixels });
+  }
+}
+
 // magpie/timeline-view.js
 var modes = {
   pelican: ["\u9E48\u9E55\u6D4B\u8BD5", "bird"],
@@ -18491,11 +18525,13 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
     try {
       const page = await platform2.json("/api/timeline?kind=" + requested + (cursor ? "&before=" + cursor : ""));
       if (requested !== kind) return;
-      page.items.forEach(insert);
-      count2.textContent = String(page.count);
-      message.textContent = page.warning || (page.count ? "" : "\u6D4B\u8BD5\u7ED3\u675F\u540E\uFF0C\u53EF\u5728\u8FD9\u91CC\u56DE\u770B\u6BCF\u6B21\u7ED3\u679C\u3002");
-      more.hidden = cursor ? !page.more : seen.size >= page.count;
-      more.textContent = "\u67E5\u770B\u66F4\u65E9\u7684\u8BB0\u5F55";
+      keepWorkspacePosition(panel, () => {
+        page.items.forEach(insert);
+        count2.textContent = String(page.count);
+        message.textContent = page.warning || (page.count ? "" : "\u6D4B\u8BD5\u7ED3\u675F\u540E\uFF0C\u53EF\u5728\u8FD9\u91CC\u56DE\u770B\u6BCF\u6B21\u7ED3\u679C\u3002");
+        more.hidden = cursor ? !page.more : seen.size >= page.count;
+        more.textContent = "\u67E5\u770B\u66F4\u65E9\u7684\u8BB0\u5F55";
+      });
       failed = false;
       clearTimeout(timer);
       if (page.pending) timer = setTimeout(() => load(), 1200);
@@ -19863,16 +19899,6 @@ function historyFor(id) {
   const result = results.find((item) => item.id === id);
   return { config, entries: config ? entriesFor(answerHistory, config, { benchmark: BENCHMARK2.historyId, cacheProbe: result?.cacheProbe === true, conversation: result?.conversation === true }) : [] };
 }
-function sortResultsByAverage() {
-  results = sortByAverageDuration(results, (result) => timingSeries(historyFor(result.id).entries).average);
-}
-function reorderResultRows() {
-  sortResultsByAverage();
-  visibleResults().forEach((result) => {
-    const row = rowElements.get(result.id)?.row;
-    if (row) ui.testRows.append(row);
-  });
-}
 function attemptLabel(state) {
   return BENCHMARK2 === SVG_BENCHMARK2 && state === "unscored" ? "\u5DF2\u8FD4\u56DE" : HISTORY_LABELS[state];
 }
@@ -20047,8 +20073,8 @@ function createSvgCard(result) {
   name.title = result.name;
   const modelId = node("span", "mono", result.model);
   const nameRow = node("div", "svg-result-name-row");
-  nameRow.append(name, buttonIcon("rotate-ccw", `\u91CD\u65B0\u7ED8\u5236 ${result.name}`, () => {
-    void runTest(result.id);
+  nameRow.append(name, buttonIcon("rotate-ccw", `\u91CD\u65B0\u7ED8\u5236 ${result.name}`, (event) => {
+    void runTest(result.id, null, event.currentTarget);
   }, "svg-result-retry icon-button"));
   information.append(nameRow, modelId);
   const providerIcon = node("span", "provider-icon");
@@ -20204,8 +20230,8 @@ function createTestRow(result) {
   cost.dataset.mobileLabel = "\u82B1\u8D39 ";
   const actions = node("div", "row-actions");
   const detail = buttonIcon("arrow-up-right", `\u67E5\u770B ${result.name} \u7684\u5B8C\u6574\u56DE\u7B54`, () => openResult(result.id));
-  const retry = buttonIcon("rotate-ccw", `\u91CD\u65B0\u6D4B\u8BD5 ${result.name}`, () => {
-    void runTest(result.id);
+  const retry = buttonIcon("rotate-ccw", `\u91CD\u65B0\u6D4B\u8BD5 ${result.name}`, (event) => {
+    void runTest(result.id, null, event.currentTarget);
   });
   actions.append(detail, retry);
   const fields = arrangeResult(node, { row, model, name, answer, verdict, duration, firstToken, average, tokens, history, cost, actions });
@@ -20288,38 +20314,53 @@ function updateOverview() {
   }));
   ui.historyHeading.hidden = !ui.testRows.querySelector('.history-cell:not([data-state="running"])');
 }
-function renderResults() {
-  renderBatcher.clear();
-  hideHistoryTip();
-  rowElements.clear();
-  ui.testRows.replaceChildren();
-  svgCards.clear();
-  ui.svgResults.replaceChildren();
-  ui.svgResults.hidden = BENCHMARK2 !== SVG_BENCHMARK2;
-  sortResultsByAverage();
-  const shown = visibleResults();
-  shown.forEach((result) => {
-    ui.testRows.append(createTestRow(result));
-    if (!ui.svgResults.hidden) createSvgCard(result);
-    updateTestRow(result);
-  });
-  refreshSvgDetail();
-  ui.noResults.hidden = shown.length > 0;
-  updateOverview();
-  updateControls();
-  refreshResultDetail();
+var paintedBenchmark;
+function renderResults(retry) {
+  keepWorkspacePosition(ui.testRows, () => {
+    renderBatcher.clear();
+    hideHistoryTip();
+    if (paintedBenchmark !== BENCHMARK2.id) {
+      paintedBenchmark = BENCHMARK2.id;
+      rowElements.clear();
+      svgCards.clear();
+      ui.testRows.replaceChildren();
+      ui.svgResults.replaceChildren();
+    }
+    ui.svgResults.hidden = BENCHMARK2 !== SVG_BENCHMARK2;
+    const shown = visibleResults();
+    const ids = new Set(shown.map((result) => result.id));
+    for (const [id, fields] of rowElements) {
+      if (ids.has(id)) continue;
+      fields.row.remove();
+      rowElements.delete(id);
+      svgCards.get(id)?.element.remove();
+      svgCards.delete(id);
+    }
+    for (const result of shown) {
+      if (!rowElements.has(result.id)) ui.testRows.append(createTestRow(result));
+      if (!ui.svgResults.hidden && !svgCards.has(result.id)) createSvgCard(result);
+      updateTestRow(result);
+    }
+    refreshSvgDetail();
+    ui.noResults.hidden = shown.length > 0;
+    updateOverview();
+    updateControls();
+    refreshResultDetail();
+  }, retry);
 }
-var renderBatcher = createRenderBatcher((ids) => {
+var renderBatcher = createRenderBatcher((ids) => keepWorkspacePosition(ui.testRows, () => {
   ids.forEach((id) => {
     const result = results.find((item) => item.id === id);
     if (result) updateTestRow(result);
   });
   updateOverview();
   refreshResultDetail();
-}, { delay: 70 });
+}), { delay: 70 });
 function updateElapsed() {
-  results.filter((result) => result.loading).forEach(updateTestRow);
-  if (detailId) refreshResultDetail();
+  keepWorkspacePosition(ui.testRows, () => {
+    results.filter((result) => result.loading).forEach(updateTestRow);
+    if (detailId) refreshResultDetail();
+  });
 }
 function redactError(error, runConfigs = configs) {
   let message = String(error?.message || error || "\u672A\u77E5\u9519\u8BEF");
@@ -20365,7 +20406,7 @@ async function startExperiment() {
     }
   }
 }
-async function runTest(targetId = null, session = null) {
+async function runTest(targetId = null, session = null, retry) {
   if (ui.modelDialog.open || ui.batchDialog.open) return;
   if (experiment && experiment !== session) return;
   if (!targetId && activeRuns.hasActive()) {
@@ -20407,7 +20448,7 @@ async function runTest(targetId = null, session = null) {
     else results[index] = result;
   }
   saveResults();
-  renderResults();
+  renderResults(retry);
   const ids = new Set(runConfigs.map((config) => config.id));
   let streamComplete = false;
   const failPending = (message) => {
@@ -20462,13 +20503,7 @@ async function runTest(targetId = null, session = null) {
     session?.controller.signal.removeEventListener("abort", relayAbort);
     if (activeRuns.isActive(run)) {
       activeRuns.finish(run);
-      renderBatcher.flush();
-      if (targetId && !selected.has(targetId)) renderResults();
-      results.forEach(updateTestRow);
-      if (!activeRuns.hasActive()) reorderResultRows();
-      updateOverview();
-      updateControls();
-      refreshResultDetail();
+      renderResults();
       saveResults();
     }
   }
@@ -20858,15 +20893,29 @@ function auditCheckCard(item, check, { running = false, fresh = false } = {}) {
   return card;
 }
 function renderAudit(freshId = null) {
+  keepWorkspacePosition(ui.auditView, () => paintAudit(freshId));
+}
+function paintAudit(freshId) {
   const running = Boolean(auditRun);
   const report = running ? null : gatewayReport(auditReport);
   const checks = running ? auditRun.checks : report?.checks || [];
   const byId = new Map(checks.map((check) => [check.id, check]));
   const pending = running ? AUDIT_CHECKS.find((item) => !byId.has(item.id)) : null;
-  ui.auditChecks.replaceChildren(...gatewayChecks.map((item) => auditCheckCard(item, byId.get(item.id), {
-    running: pending?.id === item.id,
-    fresh: freshId === item.id
-  })));
+  gatewayChecks.forEach((item, index) => {
+    const check = byId.get(item.id);
+    const current = ui.auditChecks.children[index];
+    const probing = pending?.id === item.id;
+    if (current && current.check === check && current.probing === probing) return;
+    const card = auditCheckCard(item, check, { running: probing, fresh: freshId === item.id });
+    if (current) {
+      current.className = card.className;
+      current.dataset.status = card.dataset.status;
+      current.replaceChildren(...card.children);
+    } else ui.auditChecks.append(card);
+    const mounted = current || card;
+    mounted.check = check;
+    mounted.probing = probing;
+  });
   const done = running ? checks.length : report ? AUDIT_CHECKS.length : 0;
   ui.auditProgress.setAttribute("aria-valuenow", String(done));
   ui.auditProgress.style.setProperty("--progress", String(done / AUDIT_CHECKS.length));

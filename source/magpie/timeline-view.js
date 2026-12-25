@@ -6,6 +6,7 @@ import { percentage, rankingTable } from "./fingerprint-view.js";
 import { outputSpeed } from "./speed.js";
 import { gatewayReport } from "./audit.js";
 import { animateDisclosure } from "./disclosure.js";
+import { keepWorkspacePosition } from "./workspace-scroll.js";
 
 const modes = {
   pelican:["鹈鹕测试","bird"], candy:["糖果测试","candy"],
@@ -236,11 +237,13 @@ export function mountTimeline(workspace, { platform, node, icon, drawingPreview 
     try {
       const page = await platform.json("/api/timeline?kind=" + requested + (cursor ? "&before=" + cursor : ""));
       if (requested !== kind) return;
-      page.items.forEach(insert);
-      count.textContent = String(page.count);
-      message.textContent = page.warning || (page.count ? "" : "测试结束后，可在这里回看每次结果。");
-      more.hidden = cursor ? !page.more : seen.size >= page.count;
-      more.textContent = "查看更早的记录";
+      keepWorkspacePosition(panel, () => {
+        page.items.forEach(insert);
+        count.textContent = String(page.count);
+        message.textContent = page.warning || (page.count ? "" : "测试结束后，可在这里回看每次结果。");
+        more.hidden = cursor ? !page.more : seen.size >= page.count;
+        more.textContent = "查看更早的记录";
+      });
       failed = false;
       // When WebKit cancels a stream, its local file may still be settling.
       clearTimeout(timer);

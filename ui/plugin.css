@@ -36,7 +36,7 @@ body {
   margin-right:calc(-1 * (var(--page-bar) + var(--wide-edge)));
   padding:0 var(--wide-edge) 16px 0;
   scroll-padding-top:var(--scroll-head);
-  overscroll-behavior-y:contain; --page-thumb:transparent;
+  overscroll-behavior-y:none; overflow-anchor:none; --page-thumb:transparent;
 }
 .workspace-scroll:focus-visible { outline:2px solid var(--blue-line); outline-offset:-2px; border-radius:10px; }
 .workspace-scroll.page-scrolling { --page-thumb:var(--muted); }
@@ -187,6 +187,7 @@ body .sidebar { display: flex; flex-direction: column; gap: 0; padding: 12px 9px
 .count-label { font: 11px/16px var(--font); min-height: 16px; min-width: 18px; padding: 0 5px; background: var(--surface-hover); border: none; }
 .sidebar .model-search { width: calc(100% - 6px); appearance: none; min-height: 29px; padding: 4px 8px; font-size: 12px; margin: 10px 3px 0; background: var(--surface-soft); border: 1px solid var(--line); border-radius: 7px; color: var(--ink); }
 .sidebar .model-list { flex: 1; grid-template-columns: minmax(0,1fr); max-height: none; gap: 5px; padding: 0 6px 0 0; margin: 9px -6px 5px 0; }
+.sidebar .model-list { overscroll-behavior-y:none; }
 .provider-mark { display: inline-grid; place-items: center; flex: none; width: 14px; height: 14px; margin-right: 5px; }
 .provider-mark img { width: 100%; height: 100%; object-fit: contain; border-radius: 3px; }
 .provider-mark .icon { width: 13px; height: 13px; }

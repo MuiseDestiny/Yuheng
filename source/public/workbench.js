@@ -55,6 +55,7 @@ import { mount, formatModelRow } from "../magpie/layout.js";
 import { animateDisclosure } from "../magpie/disclosure.js";
 import { gatewayReport, gatewayChecks, coverageNote } from "../magpie/audit.js";
 import { arrangeResult, renderTargetSource, targetInfo, updateResultFields, mountResultDetail } from "../magpie/result-view.js";
+import { keepWorkspacePosition } from "../magpie/workspace-scroll.js";
 import { createTasks, taskVerdict, taskSummary, taskExport, taskHistoryEntry } from "../magpie/prompts.js";
 const platform = await openWorkspace(KEYS);
 const localStorage = platform.local;
@@ -331,18 +332,6 @@ function historyFor(id) {
   return { config, entries: config ? entriesFor(answerHistory, config, { benchmark: BENCHMARK.historyId, cacheProbe: result?.cacheProbe === true, conversation: result?.conversation === true }) : [] };
 }
 
-function sortResultsByAverage() {
-  results = sortByAverageDuration(results, (result) => timingSeries(historyFor(result.id).entries).average);
-}
-
-// Reorder existing rows in place so finished runs move to their rank without rebuilding the table.
-function reorderResultRows() {
-  sortResultsByAverage();
-  visibleResults().forEach((result) => {
-    const row = rowElements.get(result.id)?.row;
-    if (row) ui.testRows.append(row);
-  });
-}
 
 
 function attemptLabel(state) {
@@ -534,7 +523,7 @@ function createSvgCard(result) {
   name.title = result.name;
   const modelId = node("span", "mono", result.model);
   const nameRow = node("div", "svg-result-name-row");
-  nameRow.append(name, buttonIcon("rotate-ccw", `重新绘制 ${result.name}`, () => { void runTest(result.id); }, "svg-result-retry icon-button"));
+  nameRow.append(name, buttonIcon("rotate-ccw", `重新绘制 ${result.name}`, event => { void runTest(result.id, null, event.currentTarget); }, "svg-result-retry icon-button"));
   information.append(nameRow, modelId);
   const providerIcon = node("span", "provider-icon");
   const selectForCompare = node("input");
@@ -690,7 +679,7 @@ function createTestRow(result) {
   cost.dataset.mobileLabel = "花费 ";
   const actions = node("div", "row-actions");
   const detail = buttonIcon("arrow-up-right", `查看 ${result.name} 的完整回答`, () => openResult(result.id));
-  const retry = buttonIcon("rotate-ccw", `重新测试 ${result.name}`, () => { void runTest(result.id); });
+  const retry = buttonIcon("rotate-ccw", `重新测试 ${result.name}`, event => { void runTest(result.id, null, event.currentTarget); });
   actions.append(detail, retry);
   const fields = arrangeResult(node, { row, model, name, answer, verdict, duration, firstToken, average, tokens, history, cost, actions });
   rowElements.set(result.id, { ...fields, row, name, modelId, providerIcon, history, answer, lookup, verdict, duration, firstToken, average, tokens, cost, detail, retry });
@@ -770,41 +759,56 @@ function updateOverview() {
 
 }
 
-function renderResults() {
-  renderBatcher.clear();
-  hideHistoryTip();
-  rowElements.clear();
-  ui.testRows.replaceChildren();
-  svgCards.clear();
-  ui.svgResults.replaceChildren();
-  ui.svgResults.hidden = BENCHMARK !== SVG_BENCHMARK;
-  sortResultsByAverage();
-  // Results stay saved for every model; the table only shows models checked in the sidebar.
-  const shown = visibleResults();
-  shown.forEach((result) => {
-    ui.testRows.append(createTestRow(result));
-    if (!ui.svgResults.hidden) createSvgCard(result);
-    updateTestRow(result);
-  });
-  refreshSvgDetail();
-  ui.noResults.hidden = shown.length > 0;
-  updateOverview();
-  updateControls();
-  refreshResultDetail();
+let paintedBenchmark;
+function renderResults(retry) {
+  keepWorkspacePosition(ui.testRows, () => {
+    renderBatcher.clear();
+    hideHistoryTip();
+    if (paintedBenchmark !== BENCHMARK.id) {
+      paintedBenchmark = BENCHMARK.id;
+      rowElements.clear();
+      svgCards.clear();
+      ui.testRows.replaceChildren();
+      ui.svgResults.replaceChildren();
+    }
+    ui.svgResults.hidden = BENCHMARK !== SVG_BENCHMARK;
+    const shown = visibleResults();
+    const ids = new Set(shown.map(result => result.id));
+    for (const [id, fields] of rowElements) {
+      if (ids.has(id)) continue;
+      fields.row.remove();
+      rowElements.delete(id);
+      svgCards.get(id)?.element.remove();
+      svgCards.delete(id);
+    }
+    // Keep the order already on screen as new durations arrive.
+    for (const result of shown) {
+      if (!rowElements.has(result.id)) ui.testRows.append(createTestRow(result));
+      if (!ui.svgResults.hidden && !svgCards.has(result.id)) createSvgCard(result);
+      updateTestRow(result);
+    }
+    refreshSvgDetail();
+    ui.noResults.hidden = shown.length > 0;
+    updateOverview();
+    updateControls();
+    refreshResultDetail();
+  }, retry);
 }
 
-const renderBatcher = createRenderBatcher((ids) => {
+const renderBatcher = createRenderBatcher(ids => keepWorkspacePosition(ui.testRows, () => {
   ids.forEach((id) => {
     const result = results.find((item) => item.id === id);
     if (result) updateTestRow(result);
   });
   updateOverview();
   refreshResultDetail();
-}, { delay: 70 });
+}), { delay: 70 });
 
 function updateElapsed() {
+  keepWorkspacePosition(ui.testRows, () => {
   results.filter((result) => result.loading).forEach(updateTestRow);
   if (detailId) refreshResultDetail();
+  });
 }
 
 function redactError(error, runConfigs = configs) {
@@ -845,7 +849,7 @@ async function startExperiment() {
   }
 }
 
-async function runTest(targetId = null, session = null) {
+async function runTest(targetId = null, session = null, retry) {
   if (ui.modelDialog.open || ui.batchDialog.open) return;
   if (experiment && experiment !== session) return;
   if (!targetId && activeRuns.hasActive()) { stopTests(); return; }
@@ -873,7 +877,7 @@ async function runTest(targetId = null, session = null) {
     else results[index] = result;
   }
   saveResults();
-  renderResults();
+  renderResults(retry);
   const ids = new Set(runConfigs.map((config) => config.id));
   let streamComplete = false;
   const failPending = (message) => {
@@ -930,13 +934,7 @@ async function runTest(targetId = null, session = null) {
     session?.controller.signal.removeEventListener("abort", relayAbort);
     if (activeRuns.isActive(run)) {
       activeRuns.finish(run);
-      renderBatcher.flush();
-      if (targetId && !selected.has(targetId)) renderResults();
-      results.forEach(updateTestRow);
-      if (!activeRuns.hasActive()) reorderResultRows();
-      updateOverview();
-      updateControls();
-      refreshResultDetail();
+      renderResults();
       saveResults();
     }
   }
@@ -1332,15 +1330,30 @@ function auditCheckCard(item, check, { running = false, fresh = false } = {}) {
 }
 
 function renderAudit(freshId = null) {
+  keepWorkspacePosition(ui.auditView, () => paintAudit(freshId));
+}
+
+function paintAudit(freshId) {
   const running = Boolean(auditRun);
   const report = running ? null : gatewayReport(auditReport);
   const checks = running ? auditRun.checks : report?.checks || [];
   const byId = new Map(checks.map((check) => [check.id, check]));
   const pending = running ? AUDIT_CHECKS.find((item) => !byId.has(item.id)) : null;
-  ui.auditChecks.replaceChildren(...gatewayChecks.map((item) => auditCheckCard(item, byId.get(item.id), {
-    running: pending?.id === item.id,
-    fresh: freshId === item.id,
-  })));
+  gatewayChecks.forEach((item,index) => {
+    const check = byId.get(item.id);
+    const current = ui.auditChecks.children[index];
+    const probing = pending?.id === item.id;
+    if (current && current.check === check && current.probing === probing) return;
+    const card = auditCheckCard(item,check,{running:probing,fresh:freshId === item.id});
+    if (current) {
+      current.className = card.className;
+      current.dataset.status = card.dataset.status;
+      current.replaceChildren(...card.children);
+    } else ui.auditChecks.append(card);
+    const mounted = current || card;
+    mounted.check = check;
+    mounted.probing = probing;
+  });
 
   const done = running ? checks.length : report ? AUDIT_CHECKS.length : 0;
   ui.auditProgress.setAttribute("aria-valuenow", String(done));
