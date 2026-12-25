@@ -17780,10 +17780,10 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
   ui2.auditView.after(view);
   const saved = JSON.parse(platform2.local.getItem(key) || "{}");
   const running = /* @__PURE__ */ new Map();
-  const tiles = /* @__PURE__ */ new Map();
+  const cards = /* @__PURE__ */ new Map();
   const expanded = /* @__PURE__ */ new Set();
-  let batch = [];
-  let reference, controller, lastView, lastPaint;
+  const batch = /* @__PURE__ */ new Map();
+  let reference, controller, lastView, initialSelection;
   const chosen = () => configs2().filter((c) => selectedIds().has(c.id));
   function paintSample(tile, index, sample, finished) {
     const failed = sample?.error || sample?.state === "failed";
@@ -17807,28 +17807,24 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
     }
     if (sample?.error) tile.append(node2("small", "fp-error", sample.error));
   }
-  function resultCard(config) {
+  function resultCard(config, info2, nextOnly) {
     const item = node2("article", "fp-card");
-    const info2 = targetInfo(config, platform2);
     const targetLabel = config.name + " \xB7 " + info2.subtitle;
     item.setAttribute("aria-label", targetLabel + " \u7684\u6307\u7EB9\u6D4B\u8BD5");
     const title = node2("div", "fp-heading");
-    const result = running.get(config.id) || saved[config.id];
     const retry = node2("button", "subtle-button fp-retry");
     retry.append(icon2("rotate-ccw"), node2("span", "", "\u91CD\u65B0\u68C0\u6D4B"));
     retry.title = "\u91CD\u65B0\u68C0\u6D4B " + config.name;
     retry.setAttribute("aria-label", retry.title);
-    retry.disabled = Boolean(controller || !reference);
     retry.addEventListener("click", () => {
       const next = configs2().find((c) => c.id === config.id);
-      if (!controller && next) void run([next]);
+      if (!controller && next) void run([next], retry);
     });
     const identity2 = node2("div", "fp-identity");
     const mark2 = node2("span", "provider-icon");
     if (info2.family) renderProviderIcon2(mark2, info2.family);
     else mark2.append(icon2("fingerprint-pattern"));
     const target = node2("div", "fp-target");
-    const nextOnly = controller && !batch.some((item2) => item2.id === config.id);
     const name = node2("div", "result-name");
     name.append(node2("strong", "", config.name));
     if (info2.paused) name.append(node2("span", "result-paused", "\u5DF2\u505C\u7528"));
@@ -17838,12 +17834,19 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
     identity2.append(mark2, target);
     title.append(identity2, retry);
     item.append(title);
+    return { item, retry, targetLabel };
+  }
+  function renderResult(card, id, result) {
+    const { item, targetLabel } = card;
+    while (item.childElementCount > 1) item.lastElementChild.remove();
+    card.result = result;
+    card.tiles = null;
     if (!result) {
       item.append(node2("p", "fp-note", "\u7B49\u5F85\u5F00\u59CB"));
-      return item;
+      return;
     }
     const samples = node2("div", "fp-samples");
-    tiles.set(config.id, samples.children);
+    card.tiles = samples.children;
     for (let index = 0; index < 3; index++) {
       const sample = result.samples?.[index];
       const tile = node2("div", "fp-sample");
@@ -17853,6 +17856,7 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
     }
     let content = item;
     const candidates = result.candidates || [];
+    let restoreRanking;
     if (candidates.length) {
       let showRanking2 = function() {
         if (details.querySelector(".fp-ranking")) return;
@@ -17886,10 +17890,11 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
       item.append(disclosure);
       content = details;
       animateDisclosure(disclosure, { prepare: showRanking2, remember: (open2) => {
-        if (open2) expanded.add(config.id);
-        else expanded.delete(config.id);
+        if (open2) expanded.add(id);
+        else expanded.delete(id);
       } });
-      disclosure.open = expanded.has(config.id);
+      disclosure.open = expanded.has(id);
+      if (disclosure.open) restoreRanking = showRanking2;
     }
     if (result.decision) {
       const meta = node2("div", "fp-sample-heading");
@@ -17908,12 +17913,12 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
       "fp-note",
       result.decision === "not_model" ? "\u6570\u5B57\u53D8\u5316\u6A21\u5F0F\u4E0E\u5E93\u5185\u6837\u672C\u4E0D\u7B26\uFF0C\u672C\u8F6E\u4E0D\u6392\u540D\u3002" : "\u6CA1\u6709\u8DB3\u591F\u7684\u6709\u6548\u6570\u5B57\u751F\u6210\u6392\u540D\u3002"
     ));
-    return item;
+    restoreRanking?.();
   }
   function render3() {
     if (!radio.checked) return;
     const targets = chosen();
-    const plan = controller ? batch : targets;
+    const plan = controller ? [...batch.values()] : targets;
     const paused = plan.filter((t) => platform2.accounts.get(t.id)?.enabled === false).length;
     estimate.textContent = plan.length ? `${controller ? "\u672C\u8F6E " : ""}${plan.length} \u4E2A\u76EE\u6807 \xB7 \u8BA1\u5212 ${3 * plan.length} \u6B21\u91C7\u6837 \xB7 \u5C06\u6D88\u8017\u6A21\u578B\u989D\u5EA6${paused ? " \xB7 \u542B " + paused + " \u4E2A\u505C\u7528\u8D26\u53F7" : ""}` : "\u8BF7\u4ECE\u5DE6\u4FA7\u52FE\u9009\u6A21\u578B\u6216\u6307\u5B9A\u8D26\u53F7\u3002";
     start.disabled = !controller && (!targets.length || !reference);
@@ -17921,31 +17926,60 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
     start.replaceChildren(icon2(controller ? "square" : "fingerprint-pattern"), node2("span", "", controller ? "\u505C\u6B62\u68C0\u6D4B" : "\u5F00\u59CB\u68C0\u6D4B"));
     const signature = JSON.stringify(targets.map((c) => [c.id, c.name, c.wire, c.reasoningEffort]));
     if (lastView && lastView !== signature && !controller) {
-      batch = [];
+      batch.clear();
       status.textContent = "";
     }
     lastView = signature;
-    const shown = [...batch, ...targets.filter((c) => !batch.some((item) => item.id === c.id))];
-    const paint = JSON.stringify([signature, Boolean(controller), reference?.date, shown.map((c) => [c.id, running.has(c.id), saved[c.id]?.at])]);
-    if (paint === lastPaint) return;
-    lastPaint = paint;
-    tiles.clear();
-    list.replaceChildren(...shown.map(resultCard));
+    const visible = configs2().filter((c) => selectedIds().has(c.id) || batch.has(c.id));
+    const visibleIds = new Set(visible.map((c) => c.id));
+    for (const [id, card] of cards) {
+      if (visibleIds.has(id)) continue;
+      card.item.remove();
+      cards.delete(id);
+    }
+    for (const [index, current] of visible.entries()) {
+      const { id } = current;
+      const config = batch.get(id) || current;
+      const result = running.get(id) || saved[id];
+      const info2 = targetInfo(config, platform2);
+      const nextOnly = Boolean(controller && !batch.has(id) && !initialSelection.has(id));
+      const headerKey = JSON.stringify([config.name, info2, nextOnly, reference?.date]);
+      let card = cards.get(id);
+      if (card?.headerKey !== headerKey) {
+        card?.item.remove();
+        card = resultCard(config, info2, nextOnly);
+        card.headerKey = headerKey;
+        cards.set(id, card);
+      }
+      if (card.result !== result || !card.item.isConnected) renderResult(card, id, result);
+      card.retry.disabled = Boolean(controller || !reference);
+      const at = list.children[index];
+      if (at !== card.item) list.insertBefore(card.item, at || null);
+    }
   }
-  async function run(targets) {
+  async function run(targets, retry) {
     if (controller) {
       controller.abort();
       return;
     }
     if (!targets.length || !reference) return;
+    const retryTop = retry?.getBoundingClientRect().top;
     controller = new AbortController();
     const { signal } = controller;
-    batch = targets;
-    const cards = new Map(targets.map((c) => [c.id, { samples: [] }]));
-    for (const [id, card] of cards) running.set(id, card);
-    status.textContent = "\u6B63\u5728\u51C6\u5907\u91C7\u6837\u2026";
-    update();
+    initialSelection = new Set(selectedIds());
+    batch.clear();
+    for (const config of targets) {
+      batch.set(config.id, config);
+      running.set(config.id, { samples: [] });
+    }
     try {
+      status.textContent = "\u6B63\u5728\u51C6\u5907\u91C7\u6837\u2026";
+      update();
+      if (retry) {
+        const button = cards.get(targets[0].id).retry;
+        const shift = button.getBoundingClientRect().top - retryTop;
+        if (shift) list.closest(".workspace-scroll").scrollTop += shift;
+      }
       const response = await platform2.request("/api/fingerprint", {
         method: "POST",
         signal,
@@ -17953,13 +17987,13 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
         body: JSON.stringify({ configs: targets.map(({ id, model, wire, reasoningEffort }) => ({ id, model, wire, reasoningEffort })) })
       });
       await readComparisonStream(response, (event) => {
-        if (event.type === "sample" && cards.has(event.id)) {
+        if (event.type === "sample" && running.has(event.id)) {
           const { index, count: count2, expected, state } = event;
           const sample = { count: count2, expected, state };
-          cards.get(event.id).samples[index] = sample;
-          const tile = tiles.get(event.id)?.[index];
+          running.get(event.id).samples[index] = sample;
+          const tile = cards.get(event.id)?.tiles?.[index];
           if (tile) paintSample(tile, index, sample);
-        } else if (event.type === "rating" && cards.has(event.result.id)) {
+        } else if (event.type === "rating" && running.has(event.result.id)) {
           const { id } = event.result;
           expanded.delete(id);
           saved[id] = { ...event.result, bankDate: reference.date };

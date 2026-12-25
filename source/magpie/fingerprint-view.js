@@ -64,10 +64,10 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
   ui.auditView.after(view);
   const saved = JSON.parse(platform.local.getItem(key) || "{}");
   const running = new Map();
-  const tiles = new Map();
+  const cards = new Map();
   const expanded = new Set();
-  let batch = [];
-  let reference, controller, lastView, lastPaint;
+  const batch = new Map();
+  let reference, controller, lastView, initialSelection;
   const chosen = () => configs().filter(c => selectedIds().has(c.id));
   function paintSample(tile, index, sample, finished) {
     const failed = sample?.error || sample?.state === "failed";
@@ -91,28 +91,24 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
     }
     if (sample?.error) tile.append(node("small","fp-error",sample.error));
   }
-  function resultCard(config) {
+  function resultCard(config, info, nextOnly) {
     const item = node("article","fp-card");
-    const info = targetInfo(config,platform);
     const targetLabel = config.name + " · " + info.subtitle;
     item.setAttribute("aria-label",targetLabel + " 的指纹测试");
     const title = node("div","fp-heading");
-    const result = running.get(config.id) || saved[config.id];
     const retry = node("button","subtle-button fp-retry");
     retry.append(icon("rotate-ccw"),node("span","","重新检测"));
     retry.title = "重新检测 " + config.name;
     retry.setAttribute("aria-label",retry.title);
-    retry.disabled = Boolean(controller || !reference);
     retry.addEventListener("click",() => {
       const next = configs().find(c => c.id === config.id);
-      if (!controller && next) void run([next]);
+      if (!controller && next) void run([next],retry);
     });
     const identity = node("div","fp-identity");
     const mark = node("span","provider-icon");
     if (info.family) renderProviderIcon(mark,info.family);
     else mark.append(icon("fingerprint-pattern"));
     const target = node("div","fp-target");
-    const nextOnly = controller && !batch.some(item => item.id === config.id);
     const name = node("div","result-name");
     name.append(node("strong","",config.name));
     if (info.paused) name.append(node("span","result-paused","已停用"));
@@ -122,12 +118,20 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
     identity.append(mark,target);
     title.append(identity,retry);
     item.append(title);
+    return {item,retry,targetLabel};
+  }
+  function renderResult(card, id, result) {
+    const {item,targetLabel} = card;
+    // Keep the heading and retry button mounted while swapping the result.
+    while (item.childElementCount > 1) item.lastElementChild.remove();
+    card.result = result;
+    card.tiles = null;
     if (!result) {
       item.append(node("p","fp-note","等待开始"));
-      return item;
+      return;
     }
     const samples = node("div","fp-samples");
-    tiles.set(config.id,samples.children);
+    card.tiles = samples.children;
     for (let index = 0; index < 3; index++) {
       const sample = result.samples?.[index];
       const tile = node("div","fp-sample");
@@ -137,6 +141,7 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
     }
     let content = item;
     const candidates = result.candidates || [];
+    let restoreRanking;
     if (candidates.length) {
       const top = candidates[0];
       const disclosure = node("details","fp-disclosure");
@@ -168,10 +173,11 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
         details.append(header,...rankingTable(node,candidates,caption));
       }
       animateDisclosure(disclosure,{prepare:showRanking,remember:open=>{
-        if (open) expanded.add(config.id);
-        else expanded.delete(config.id);
+        if (open) expanded.add(id);
+        else expanded.delete(id);
       }});
-      disclosure.open = expanded.has(config.id);
+      disclosure.open = expanded.has(id);
+      if (disclosure.open) restoreRanking = showRanking;
     }
     if (result.decision) {
       const meta = node("div","fp-sample-heading");
@@ -184,12 +190,12 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
     if (result.bankDate && result.bankDate !== reference?.date) content.append(node("small","fp-note","参考库 " + result.bankDate.slice(0,10)));
     if (result.decision && !candidates.length) item.append(node("p","fp-note",
       result.decision === "not_model" ? "数字变化模式与库内样本不符，本轮不排名。" : "没有足够的有效数字生成排名。"));
-    return item;
+    restoreRanking?.();
   }
   function render() {
     if (!radio.checked) return;
     const targets = chosen();
-    const plan = controller ? batch : targets;
+    const plan = controller ? [...batch.values()] : targets;
     const paused = plan.filter(t => platform.accounts.get(t.id)?.enabled === false).length;
     estimate.textContent = plan.length ? `${controller ? "本轮 " : ""}${plan.length} 个目标 · 计划 ${3*plan.length} 次采样 · 将消耗模型额度${paused ? " · 含 " + paused + " 个停用账号" : ""}` : "请从左侧勾选模型或指定账号。";
     start.disabled = !controller && (!targets.length || !reference);
@@ -197,40 +203,72 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
     start.replaceChildren(icon(controller ? "square":"fingerprint-pattern"),node("span","",controller ? "停止检测":"开始检测"));
     const signature = JSON.stringify(targets.map(c => [c.id,c.name,c.wire,c.reasoningEffort]));
     if (lastView && lastView !== signature && !controller) {
-      batch = [];
+      batch.clear();
       status.textContent = "";
     }
     lastView = signature;
-    const shown = [...batch, ...targets.filter(c => !batch.some(item => item.id === c.id))];
-    const paint = JSON.stringify([signature,Boolean(controller),reference?.date,shown.map(c => [c.id,running.has(c.id),saved[c.id]?.at])]);
-    if (paint === lastPaint) return;
-    lastPaint = paint;
-    tiles.clear();
-    list.replaceChildren(...shown.map(resultCard));
+    // Follow the catalog order even when only one route is being retried.
+    const visible = configs().filter(c => selectedIds().has(c.id) || batch.has(c.id));
+    const visibleIds = new Set(visible.map(c => c.id));
+    for (const [id,card] of cards) {
+      if (visibleIds.has(id)) continue;
+      card.item.remove();
+      cards.delete(id);
+    }
+    for (const [index,current] of visible.entries()) {
+      const {id} = current;
+      const config = batch.get(id) || current;
+      const result = running.get(id) || saved[id];
+      const info = targetInfo(config,platform);
+      const nextOnly = Boolean(controller && !batch.has(id) && !initialSelection.has(id));
+      const headerKey = JSON.stringify([config.name,info,nextOnly,reference?.date]);
+      let card = cards.get(id);
+      if (card?.headerKey !== headerKey) {
+        card?.item.remove();
+        card = resultCard(config,info,nextOnly);
+        card.headerKey = headerKey;
+        cards.set(id,card);
+      }
+      if (card.result !== result || !card.item.isConnected) renderResult(card,id,result);
+      card.retry.disabled = Boolean(controller || !reference);
+      const at = list.children[index];
+      if (at !== card.item) list.insertBefore(card.item,at || null);
+    }
   }
-  async function run(targets) {
+  async function run(targets,retry) {
     if (controller) { controller.abort(); return; }
     if (!targets.length || !reference) return;
+    const retryTop = retry?.getBoundingClientRect().top;
     controller = new AbortController();
     const {signal} = controller;
-    batch = targets;
-    const cards = new Map(targets.map(c=>[c.id,{samples:[]}]));
-    for (const [id,card] of cards) running.set(id,card);
-    status.textContent = "正在准备采样…";
-    update();
+    initialSelection = new Set(selectedIds());
+    batch.clear();
+    for (const config of targets) {
+      batch.set(config.id,config);
+      running.set(config.id,{samples:[]});
+    }
     try {
+      status.textContent = "正在准备采样…";
+      update();
+      // A sticky heading can be far below the start of a long ranking. Keep
+      // the clicked button in place once, before any streamed progress arrives.
+      if (retry) {
+        const button = cards.get(targets[0].id).retry;
+        const shift = button.getBoundingClientRect().top - retryTop;
+        if (shift) list.closest(".workspace-scroll").scrollTop += shift;
+      }
       const response = await platform.request("/api/fingerprint",{
         method:"POST",signal,headers:{"content-type":"application/json"},
         body:JSON.stringify({configs:targets.map(({id,model,wire,reasoningEffort})=>({id,model,wire,reasoningEffort}))}),
       });
       await readComparisonStream(response,event=>{
-        if (event.type === "sample" && cards.has(event.id)) {
+        if (event.type === "sample" && running.has(event.id)) {
           const {index,count,expected,state} = event;
           const sample = {count,expected,state};
-          cards.get(event.id).samples[index] = sample;
-          const tile = tiles.get(event.id)?.[index];
+          running.get(event.id).samples[index] = sample;
+          const tile = cards.get(event.id)?.tiles?.[index];
           if (tile) paintSample(tile,index,sample);
-        } else if (event.type === "rating" && cards.has(event.result.id)) {
+        } else if (event.type === "rating" && running.has(event.result.id)) {
           const {id} = event.result;
           expanded.delete(id);
           saved[id] = {...event.result,bankDate:reference.date};

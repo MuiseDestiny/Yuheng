@@ -1306,9 +1306,34 @@ try {
   await $(".fp-match").waitFor();
   await $(".fp-match").click();
   await $(".fp-ranking li").nth(83).waitFor();
-  await $("body").evaluate(()=>{window.holdSample=true;});
-  await $(".fp-card:has(.fp-ranking) button").first().click();
+  await waitForDisclosures();
+  // Simulate a long history so a collapsed ranking cannot hide a jump by
+  // clamping the scroll position to the bottom of a short page.
+  await $(".timeline").evaluate(panel=>{
+    panel.style.minHeight="1200px";
+    window.holdSample=true;
+  });
+  const routes = () => $(".fp-card .fp-source").allTextContents();
+  const originalRoutes = await routes();
+  assert.equal(originalRoutes.length,3);
+  const retryCard = $(".fp-card:has(.result-paused)");
+  const retryButton = retryCard.locator(".fp-retry");
+  const retryY = async () => (await retryButton.boundingBox()).y;
+  await retryCard.evaluate(card=>{
+    card.scrollIntoView({block:"start",behavior:"instant"});
+    card.closest(".workspace-scroll").scrollTop+=260;
+  });
+  const stickyY = await retryY();
+  assert.ok(stickyY > (await retryCard.boundingBox()).y + 200);
+  await retryButton.click();
   await live.waitFor();
+  assert.deepEqual(await routes(),originalRoutes);
+  assert.ok(Math.abs(await retryY()-stickyY)<=1);
+  assert.equal(await activeSamples.count(),3);
+  assert.ok(await retryCard.locator('[role="progressbar"]').evaluateAll(tiles=>tiles.length===3 && tiles.every(tile=>{
+    const bounds = tile.getBoundingClientRect();
+    return bounds.top>=document.querySelector(".plugin-bar").getBoundingClientRect().bottom && bounds.bottom<=innerHeight;
+  })));
   assert.match(await $(".fp-estimate").textContent(),/本轮 1 个目标 · 计划 3 次采样/);
   await page.setViewportSize({width:360,height:670});
   await live.scrollIntoViewIfNeeded();
@@ -1319,7 +1344,26 @@ try {
   await $(".fp-ranking li").nth(83).waitFor();
   assert.equal(await $(".fp-ranking li").count(),84);
   assert.equal(await $(".model-checkbox input:checked").count(),3);
+  // Retry the following route with the previous route's ranking scrolled.
   await page.setViewportSize({width:847,height:542});
+  const ranking = retryCard.locator(".fp-ranking");
+  await ranking.evaluate(table=>table.scrollTop=160);
+  const lastRetry = $(".fp-retry").last();
+  await lastRetry.evaluate(button=>button.scrollIntoView({block:"center",behavior:"instant"}));
+  const lastY = (await lastRetry.boundingBox()).y;
+  await lastRetry.click();
+  await live.waitFor();
+  assert.deepEqual(await routes(),originalRoutes);
+  assert.equal(await $(".fp-next").count(),0);
+  assert.ok(Math.abs((await lastRetry.boundingBox()).y-lastY)<=1);
+  assert.equal(await ranking.evaluate(table=>table.scrollTop),160);
+  await $(".workspace-scroll").evaluate(root=>root.scrollTop=0);
+  await $("body").evaluate(()=>window.emitCount(280));
+  await $('.fp-sample[aria-valuenow="280"]').waitFor();
+  await page.keyboard.press("Escape");
+  await $(".fp-status").getByText(/已停止/).waitFor();
+  assert.equal(await $(".workspace-scroll").evaluate(root=>root.scrollTop),0);
+  assert.equal(await ranking.evaluate(table=>table.scrollTop),160);
   await $("#fingerprintStart").click();
   await activeSamples.nth(8).waitFor();
   assert.deepEqual(await $(".fp-card").evaluateAll(cards=>cards.map(card=>card.querySelectorAll('[role="progressbar"]').length)),[3,3,3]);
