@@ -190,6 +190,8 @@ body .sidebar { display: flex; flex-direction: column; gap: 0; padding: 12px 9px
 .provider-mark { display: inline-grid; place-items: center; flex: none; width: 14px; height: 14px; margin-right: 5px; }
 .provider-mark img { width: 100%; height: 100%; object-fit: contain; border-radius: 3px; }
 .provider-mark .icon { width: 13px; height: 13px; }
+.target-source { min-width:0; }
+.target-source-text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .sidebar .model-choice { grid-template-columns: 14px minmax(0,1fr) 22px; gap: 0 8px; padding: 7px 6px; align-items: start; scroll-margin-top: 8px; }
 .sidebar .model-checkbox { min-height: 20px; }
 .model-choice.is-selected, .model-choice.is-selected:hover { background: var(--blue-soft); border-color: transparent; box-shadow: none; }
@@ -571,6 +573,9 @@ body .sidebar input.model-search { height: 30px; min-height: 30px; }
 .fp-target { min-width:0; }
 .fp-target strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .fp-target small { display:block; }
+:is(.target-source, .fp-target .target-source, .results .row-model-info .target-source, .detail-route.target-source) {
+  display:flex; align-items:center;
+}
 .fp-heading .fp-retry { color:var(--muted); font-size:11px; gap:5px; }
 .fp-retry .icon { width:13px; height:13px; }
 .fp-intro p, .fp-note, .fp-status { margin-top: 7px; font-size: 12px; color: var(--secondary); }

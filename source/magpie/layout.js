@@ -1,4 +1,5 @@
 import { fingerprintView } from "./fingerprint-view.js";
+import { providerMark, renderTargetSource } from "./result-view.js";
 import { mountDivider } from "./sidebar-width.js";
 import { mountTimeline } from "./timeline-view.js";
 import { mountDrawingView } from "./drawing-view.js";
@@ -7,22 +8,6 @@ import { mountSettings } from "./settings.js";
 import { mountModelFilters } from "./model-filters.js";
 import { cleanPrompt, maxPromptLength } from "./prompts.js";
 import { SVG_BENCHMARK } from "../public/benchmark.js";
-
-function providerMark(info, platform, node, icon) {
-  const mark = node("span","provider-mark");
-  mark.setAttribute("aria-hidden","true");
-  const src = platform.icons.get(info?.provider);
-  const fallback = () => mark.replaceChildren(icon(info?.routing ? "git-compare-arrows" : "server"));
-  if (src?.startsWith("data:image/")) {
-    const image = node("img");
-    image.alt = "";
-    image.draggable = false;
-    image.addEventListener("error",fallback,{once:true});
-    image.src = src;
-    mark.append(image);
-  } else fallback();
-  return mark;
-}
 
 // Both scopes share these rows. Filtering must not change a target or its settings.
 export function formatModelRow(row, config, effort, platform, node, icon) {
@@ -362,7 +347,8 @@ export function mount({ ui, icon, node, platform, configs, showToast, refresh, b
     ui.batchSettings.hidden = audit;
     if (audit) {
       const target = activeAudit() || configs().find(c => c.id === ui.auditConfig.value);
-      auditLabel.textContent = target ? platform.targetLabel(target) : "请选择体检目标";
+      if (target) renderTargetSource(auditLabel,platform.directory.get(target.model),platform.targetLabel(target),target.model,platform,node,icon);
+      else if (auditLabel.textContent !== "请选择体检目标") auditLabel.textContent = "请选择体检目标";
     }
     for (const row of ui.modelsList.querySelectorAll(".model-choice")) {
       const input = row.querySelector("input");

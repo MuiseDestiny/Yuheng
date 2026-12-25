@@ -17538,6 +17538,30 @@ function outputSpeed(result) {
 }
 
 // magpie/result-view.js
+function providerMark(info, platform2, node2, icon2) {
+  const mark = node2("span", "provider-mark");
+  mark.setAttribute("aria-hidden", "true");
+  const src = platform2.icons.get(info?.provider);
+  const fallback = () => mark.replaceChildren(icon2(info?.routing ? "git-compare-arrows" : "server"));
+  if (src?.startsWith("data:image/")) {
+    const image = node2("img");
+    image.alt = "";
+    image.draggable = false;
+    image.addEventListener("error", fallback, { once: true });
+    image.src = src;
+    mark.append(image);
+  } else fallback();
+  return mark;
+}
+var paintedSources = /* @__PURE__ */ new WeakMap();
+function renderTargetSource(element, info, subtitle, title, platform2, node2, icon2) {
+  const mark = platform2.icons.get(info?.provider) || Boolean(info?.routing);
+  if (paintedSources.get(element) === mark && element.title === title && element.textContent === subtitle && element.firstElementChild) return;
+  element.classList.add("target-source");
+  element.title = title;
+  element.replaceChildren(providerMark(info, platform2, node2, icon2), node2("span", "target-source-text", subtitle));
+  paintedSources.set(element, mark);
+}
 function targetInfo(config, platform2, returnedModel = config.model) {
   const info = platform2.directory.get(config.model);
   const account = platform2.accounts.get(config.id);
@@ -17547,7 +17571,15 @@ function targetInfo(config, platform2, returnedModel = config.model) {
   const routeLabel = [source, route].filter(Boolean).join(" \xB7 ");
   const subtitle = config.name === model ? routeLabel : routeLabel + " \xB7 " + model;
   const title = [config.model, returnedModel !== config.model && "\u8FD4\u56DE\u6A21\u578B " + returnedModel, subtitle].filter(Boolean).join("\n");
-  return { routeLabel, subtitle, title, paused: account?.enabled === false, family: modelFamilyIconFor(config.model) };
+  return {
+    routeLabel,
+    subtitle,
+    title,
+    paused: account?.enabled === false,
+    family: modelFamilyIconFor(config.model),
+    provider: info?.provider,
+    routing: info?.routing
+  };
 }
 function mountResultDetail({ ui: ui2, node: node2, icon: icon2, platform: platform2, renderProviderIcon: renderProviderIcon2, formatCount: formatCount2, formatMoney: formatMoney2, verdictBadge: verdictBadge2 }) {
   const { resultDialog: dialog, resultDialogHeading: heading, resultDetailModel: subtitle, resultDetailMeta: meta } = ui2;
@@ -17584,14 +17616,13 @@ function mountResultDetail({ ui: ui2, node: node2, icon: icon2, platform: platfo
     const speed = outputSpeed(result);
     const usage = readUsage(result.usage);
     const badge = verdictBadge2(result);
+    renderTargetSource(subtitle, info, info.subtitle, info.title, platform2, node2, icon2);
     const key2 = JSON.stringify([result.id, result.name, info, badge.dataset?.state, result.firstTokenMs, speed, usage, result.cost]);
     if (key2 === previous) return;
     previous = key2;
     heading.textContent = result.name;
     heading.title = info.title;
     paused.hidden = !info.paused;
-    subtitle.textContent = info.subtitle;
-    subtitle.title = info.title;
     verdict.replaceChildren(badge);
     if (info.family) renderProviderIcon2(mark, info.family);
     else {
@@ -17829,12 +17860,13 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
     name.append(node2("strong", "", config.name));
     if (info2.paused) name.append(node2("span", "result-paused", "\u5DF2\u505C\u7528"));
     target.title = config.name + "\n" + info2.title;
-    target.append(name, node2("small", "fp-source", info2.subtitle));
+    const source = node2("small", "fp-source");
+    target.append(name, source);
     if (nextOnly) target.append(node2("small", "fp-next", "\u4E0B\u6B21\u5DF2\u9009 \xB7 \u672A\u53C2\u52A0\u672C\u8F6E"));
     identity2.append(mark2, target);
     title.append(identity2, retry);
     item.append(title);
-    return { item, retry, targetLabel };
+    return { item, retry, targetLabel, source };
   }
   function renderResult(card, id, result) {
     const { item, targetLabel } = card;
@@ -17952,6 +17984,7 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
         cards.set(id, card);
       }
       if (card.result !== result || !card.item.isConnected) renderResult(card, id, result);
+      renderTargetSource(card.source, info2, info2.subtitle, info2.title, platform2, node2, icon2);
       card.retry.disabled = Boolean(controller || !reference);
       const at = list.children[index];
       if (at !== card.item) list.insertBefore(card.item, at || null);
@@ -19028,21 +19061,6 @@ function mountModelFilters({ node: node2, icon: icon2, sidebar, list, onChange }
 }
 
 // magpie/layout.js
-function providerMark(info, platform2, node2, icon2) {
-  const mark = node2("span", "provider-mark");
-  mark.setAttribute("aria-hidden", "true");
-  const src = platform2.icons.get(info?.provider);
-  const fallback = () => mark.replaceChildren(icon2(info?.routing ? "git-compare-arrows" : "server"));
-  if (src?.startsWith("data:image/")) {
-    const image = node2("img");
-    image.alt = "";
-    image.draggable = false;
-    image.addEventListener("error", fallback, { once: true });
-    image.src = src;
-    mark.append(image);
-  } else fallback();
-  return mark;
-}
 function formatModelRow(row, config, effort, platform2, node2, icon2) {
   const info = platform2.directory.get(config.model);
   const account = platform2.accounts.get(config.id);
@@ -19372,7 +19390,8 @@ function mount({ ui: ui2, icon: icon2, node: node2, platform: platform2, configs
     ui2.batchSettings.hidden = audit;
     if (audit) {
       const target = activeAudit() || configs2().find((c) => c.id === ui2.auditConfig.value);
-      auditLabel.textContent = target ? platform2.targetLabel(target) : "\u8BF7\u9009\u62E9\u4F53\u68C0\u76EE\u6807";
+      if (target) renderTargetSource(auditLabel, platform2.directory.get(target.model), platform2.targetLabel(target), target.model, platform2, node2, icon2);
+      else if (auditLabel.textContent !== "\u8BF7\u9009\u62E9\u4F53\u68C0\u76EE\u6807") auditLabel.textContent = "\u8BF7\u9009\u62E9\u4F53\u68C0\u76EE\u6807";
     }
     for (const row of ui2.modelsList.querySelectorAll(".model-choice")) {
       const input = row.querySelector("input");
@@ -20067,7 +20086,8 @@ function updateSvgCard(result, provider) {
   if (!card) return;
   card.name.textContent = result.name;
   card.name.title = result.name;
-  card.modelId.textContent = result.model;
+  const info = targetInfo(configs.find((c) => c.id === result.id) || result, platform, result.model);
+  renderTargetSource(card.modelId, info, info.subtitle, info.title, platform, node, icon);
   card.selectForCompare.setAttribute("aria-label", `\u9009\u62E9 ${result.name}\uFF08${result.model}\uFF09\u7684\u7ED8\u56FE\u8FDB\u884C\u5BF9\u6BD4`);
   renderProviderIcon(card.providerIcon, modelFamilyIconFor(result.model) || provider);
   card.canCompare = !result.loading && !result.pending;
@@ -20199,8 +20219,7 @@ function updateTestRow(result) {
   const config = configs.find((c) => c.id === result.id) || result;
   const info = targetInfo(config, platform, result.model);
   elements.name.title = result.name;
-  elements.modelId.textContent = info.subtitle;
-  elements.modelId.title = info.title;
+  renderTargetSource(elements.modelId, info, info.subtitle, info.title, platform, node, icon);
   elements.paused.hidden = !info.paused;
   const provider = info.family || providerIconFor(result, config);
   renderProviderIcon(elements.providerIcon, provider);

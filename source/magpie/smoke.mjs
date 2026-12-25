@@ -766,6 +766,7 @@ try {
   assert.equal(await $(".fp-top strong:visible").count(),1);
   assert.match(await $(".fp-score").textContent(),/%/);
   assert.equal(await $(".fp-card .fp-source").textContent(),"alpha · 实验账号");
+  assert.equal(await $(".fp-card .fp-source img").getAttribute("src"),sourceLogoData);
   assert.equal(await $(".fp-card .result-paused").textContent(),"已停用");
   await $('.tl-run[data-kind="fingerprint"]').waitFor();
   // Reproduce a scrollbar that takes up layout space even on overlay-scrollbar hosts.
@@ -1018,7 +1019,7 @@ try {
   await screenshot("drawing-code");
   await page.keyboard.press("Escape");
   await drawingDialog.waitFor({state:"hidden"});
-  await $("#svgResults img").nth(1).waitFor();
+  await $("#svgResults .svg-result-preview img").nth(1).waitFor();
   assert.deepEqual(temperatures.slice(-2),[0.5,undefined]);
   const art = $('.tl-run[data-kind="pelican"]');
   await art.waitFor();
@@ -1091,7 +1092,7 @@ try {
   await page.keyboard.press("Escape");
   await $("label[for=modeCandy]").click();
   assert.equal(await $(".answer-value").first().textContent(),"21");
-  assert.equal(await $("#svgResults img").count(),0);
+  assert.equal(await $("#svgResults .svg-result-preview img").count(),0);
   await $("#clearTest").click();
   assert.equal(await $(".answer-value").count(),0);
   await candy.last().locator("summary").press("Enter");
@@ -1140,7 +1141,7 @@ try {
   await candy.last().locator(".tl-summary").press("Space");
   await $(".workspace-scroll").evaluate(el=>el.scrollTo(0,0));
   await $("label[for=modePelican]").click();
-  await $("#svgResults img").nth(1).waitFor();
+  await $("#svgResults .svg-result-preview img").nth(1).waitFor();
   await page.goto("http://localhost:3456/?theme=dark");
   await $("body.ready").waitFor();
   assert.equal(await $("html").getAttribute("data-theme"),"dark");
@@ -1182,15 +1183,15 @@ try {
   await page.goto("http://localhost:3456/?theme=dark");
   await $("body.ready").waitFor();
   assert.equal(await $(".model-checkbox input:checked").count(),2);
-  await $("#svgResults img").nth(1).waitFor();
+  await $("#svgResults .svg-result-preview img").nth(1).waitFor();
   await screenshot("restored");
   const beforeUndoCalls=benchmarkCalls.length;
   await selectedView.click();
   await $("#modelsList .model-choice:visible input").first().uncheck();
-  assert.equal(await $("#svgResults img").count(),1);
+  assert.equal(await $("#svgResults .svg-result-preview img").count(),1);
   await screenshot("undo-dark");
   await undoSelection.click();
-  await $("#svgResults img").nth(1).waitFor();
+  await $("#svgResults .svg-result-preview img").nth(1).waitFor();
   assert.ok(await undoNotice.isHidden());
   assert.equal(benchmarkCalls.length,beforeUndoCalls);
   await allView.click();
@@ -1440,13 +1441,13 @@ try {
   await $("#promptInput").fill(drawing);
   await $("#savePrompt").click();
   await $("#promptDialog").waitFor({state:"hidden"});
-  assert.equal(await $("#svgResults img").count(),0);
+  assert.equal(await $("#svgResults .svg-result-preview img").count(),0);
   await $("#startTest").click();
-  await $("#svgResults img").nth(customTargets-1).waitFor();
+  await $("#svgResults .svg-result-preview img").nth(customTargets-1).waitFor();
   await $('.tl-run[data-kind="pelican"] .tl-kind small').getByText("自定义").waitFor();
   await page.goto("http://localhost:3456/?theme=light");
   await $("body.ready").waitFor();
-  await $("#svgResults img").nth(1).waitFor();
+  await $("#svgResults .svg-result-preview img").nth(1).waitFor();
   assert.equal(await $("#benchmarkPrompt").textContent(),drawing);
   await $("label[for=modeCandy]").click();
   assert.equal(await $("#benchmarkPrompt").textContent(),question);

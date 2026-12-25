@@ -54,7 +54,7 @@ import { openWorkspace, copyOutput } from "../magpie/platform.js";
 import { mount, formatModelRow } from "../magpie/layout.js";
 import { animateDisclosure } from "../magpie/disclosure.js";
 import { gatewayReport, gatewayChecks, coverageNote } from "../magpie/audit.js";
-import { arrangeResult, targetInfo, updateResultFields, mountResultDetail } from "../magpie/result-view.js";
+import { arrangeResult, renderTargetSource, targetInfo, updateResultFields, mountResultDetail } from "../magpie/result-view.js";
 import { createTasks, taskVerdict, taskSummary, taskExport, taskHistoryEntry } from "../magpie/prompts.js";
 const platform = await openWorkspace(KEYS);
 const localStorage = platform.local;
@@ -571,7 +571,8 @@ function updateSvgCard(result, provider) {
   if (!card) return;
   card.name.textContent = result.name;
   card.name.title = result.name;
-  card.modelId.textContent = result.model;
+  const info = targetInfo(configs.find(c => c.id === result.id) || result,platform,result.model);
+  renderTargetSource(card.modelId,info,info.subtitle,info.title,platform,node,icon);
   card.selectForCompare.setAttribute("aria-label", `选择 ${result.name}（${result.model}）的绘图进行对比`);
   renderProviderIcon(card.providerIcon, modelFamilyIconFor(result.model) || provider);
   card.canCompare = !result.loading && !result.pending;
@@ -703,8 +704,7 @@ function updateTestRow(result) {
   const config = configs.find(c => c.id === result.id) || result;
   const info = targetInfo(config,platform,result.model);
   elements.name.title = result.name;
-  elements.modelId.textContent = info.subtitle;
-  elements.modelId.title = info.title;
+  renderTargetSource(elements.modelId,info,info.subtitle,info.title,platform,node,icon);
   elements.paused.hidden = !info.paused;
   const provider = info.family || providerIconFor(result, config);
   renderProviderIcon(elements.providerIcon, provider);

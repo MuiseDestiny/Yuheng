@@ -1,5 +1,5 @@
 import { readComparisonStream } from "../public/ndjson.js";
-import { targetInfo } from "./result-view.js";
+import { renderTargetSource, targetInfo } from "./result-view.js";
 import { animateDisclosure } from "./disclosure.js";
 
 const key = "apicheck.fingerprints.v1";
@@ -113,12 +113,13 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
     name.append(node("strong","",config.name));
     if (info.paused) name.append(node("span","result-paused","已停用"));
     target.title = config.name + "\n" + info.title;
-    target.append(name,node("small","fp-source",info.subtitle));
+    const source = node("small","fp-source");
+    target.append(name,source);
     if (nextOnly) target.append(node("small","fp-next","下次已选 · 未参加本轮"));
     identity.append(mark,target);
     title.append(identity,retry);
     item.append(title);
-    return {item,retry,targetLabel};
+    return {item,retry,targetLabel,source};
   }
   function renderResult(card, id, result) {
     const {item,targetLabel} = card;
@@ -230,6 +231,7 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
         cards.set(id,card);
       }
       if (card.result !== result || !card.item.isConnected) renderResult(card,id,result);
+      renderTargetSource(card.source,info,info.subtitle,info.title,platform,node,icon);
       card.retry.disabled = Boolean(controller || !reference);
       const at = list.children[index];
       if (at !== card.item) list.insertBefore(card.item,at || null);

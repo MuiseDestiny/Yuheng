@@ -4,6 +4,33 @@ import { formatFirstTokenDelay } from "../public/duration.js";
 import { readUsage } from "../public/usage-metrics.js";
 import { resultTokenCount } from "../public/benchmark.js";
 
+export function providerMark(info, platform, node, icon) {
+  const mark = node("span","provider-mark");
+  mark.setAttribute("aria-hidden","true");
+  const src = platform.icons.get(info?.provider);
+  const fallback = () => mark.replaceChildren(icon(info?.routing ? "git-compare-arrows" : "server"));
+  if (src?.startsWith("data:image/")) {
+    const image = node("img");
+    image.alt = "";
+    image.draggable = false;
+    image.addEventListener("error",fallback,{once:true});
+    image.src = src;
+    mark.append(image);
+  } else fallback();
+  return mark;
+}
+
+const paintedSources = new WeakMap();
+export function renderTargetSource(element, info, subtitle, title, platform, node, icon) {
+  const mark = platform.icons.get(info?.provider) || Boolean(info?.routing);
+  if (paintedSources.get(element) === mark &&
+      element.title === title && element.textContent === subtitle && element.firstElementChild) return;
+  element.classList.add("target-source");
+  element.title = title;
+  element.replaceChildren(providerMark(info,platform,node,icon),node("span","target-source-text",subtitle));
+  paintedSources.set(element,mark);
+}
+
 // The selected route is stable even when a gateway returns another model ID.
 // Preserve both IDs in the tooltip while leaving room for the masked account.
 export function targetInfo(config, platform, returnedModel = config.model) {
@@ -15,7 +42,8 @@ export function targetInfo(config, platform, returnedModel = config.model) {
   const routeLabel = [source,route].filter(Boolean).join(" · ");
   const subtitle = config.name === model ? routeLabel : routeLabel + " · " + model;
   const title = [config.model,returnedModel !== config.model && "返回模型 " + returnedModel,subtitle].filter(Boolean).join("\n");
-  return { routeLabel,subtitle,title,paused:account?.enabled === false, family:modelFamilyIconFor(config.model) };
+  return { routeLabel,subtitle,title,paused:account?.enabled === false, family:modelFamilyIconFor(config.model),
+    provider:info?.provider, routing:info?.routing };
 }
 
 // Keep the answer and expanded reasoning mounted during streaming updates.
@@ -54,14 +82,13 @@ export function mountResultDetail({ui,node,icon,platform,renderProviderIcon,form
     const speed = outputSpeed(result);
     const usage = readUsage(result.usage);
     const badge = verdictBadge(result);
+    renderTargetSource(subtitle,info,info.subtitle,info.title,platform,node,icon);
     const key = JSON.stringify([result.id,result.name,info,badge.dataset?.state,result.firstTokenMs,speed,usage,result.cost]);
     if (key === previous) return;
     previous = key;
     heading.textContent = result.name;
     heading.title = info.title;
     paused.hidden = !info.paused;
-    subtitle.textContent = info.subtitle;
-    subtitle.title = info.title;
     verdict.replaceChildren(badge);
     if (info.family) renderProviderIcon(mark,info.family);
     else {
