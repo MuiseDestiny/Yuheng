@@ -96,7 +96,7 @@ export async function openWorkspace(keys) {
   const saved = JSON.parse(state[keys.configs] || "[]");
   const keyFor = config => config.id.startsWith("acct-") ? config.id : config.model;
   const auditChoice = saved.find(config => config.auditChoice === true)?.id;
-  const settings = new Map(saved.map(({auditChoice, ...config}) => [keyFor(config), config]));
+  const settings = new Map(saved.map(({auditChoice, wire, ...config}) => [keyFor(config), config]));
   const byModel = new Map(), accounts = new Map(), icons = new Map();
   function applyCatalog({models, directory = [], icons:marks = {}}) {
     byModel.clear();
@@ -187,8 +187,8 @@ export async function openWorkspace(keys) {
     changed();
   }
   function rememberModels(configs) {
-    for (const { model, name, id, wire, reasoningEffort, temperature, pricing } of configs) {
-      settings.set(keyFor({id,model}), { model, name, id, wire, reasoningEffort, temperature, pricing });
+    for (const { model, name, id, reasoningEffort, temperature, pricing } of configs) {
+      settings.set(keyFor({id,model}), { model, name, id, reasoningEffort, temperature, pricing });
     }
     saveSettings();
   }

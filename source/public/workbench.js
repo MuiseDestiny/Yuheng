@@ -31,11 +31,11 @@ const ui = Object.fromEntries([
   "modelsList", "addModel", "batchSettings", "startTest", "launchSummary", "workspaceStatus", "benchmarkPrompt",
   "testRows", "noResults", "resultsCount", "runCaption", "resultOverview", "exportTest", "clearTest", "emptyAddModel", "resultsSection",
   "historyHeading", "questionHeading", "questionCategory", "candyQuestion", "svgQuestion", "questionDescription", "questionRules", "referenceAnswer", "resultsRule", "svgResults",
-  "modelDialog", "modelForm", "modelDialogHeading", "modelName", "modelBaseUrl", "modelApiKey", "modelId", "modelEffort", "modelTemperature", "modelProtocol",
+  "modelDialog", "modelForm", "modelDialogHeading", "modelName", "modelBaseUrl", "modelApiKey", "modelId", "modelEffort", "modelTemperature",
   "modelFormError", "modelCatalog", "modelOptions", "modelLookupStatus", "loadModels", "revealKey", "saveModel", "configurationTools", "duplicateModel", "deleteModel",
   "advancedParameters", "importConfiguration", "importText", "importImage", "importStatus", "applyImport",
   "batchDialog", "batchForm", "batchDescription", "batchError", "batchModelEnabled", "batchModel", "batchEffortEnabled", "batchEffort",
-  "batchTemperatureEnabled", "batchTemperature", "batchProtocolEnabled", "batchProtocol",
+  "batchTemperatureEnabled", "batchTemperature",
   "resultDialog", "resultDialogHeading", "resultDetailModel", "resultDetailMeta", "resultAnswer", "resultReasoning", "resultReasoningText", "resultDetailError", "copyAnswer", "retryDetail",
   "svgDetailDialog", "svgDetailHeading", "svgDetailModel", "svgDetailStatus", "svgDetailPreview", "svgDetailCode",
   "svgCompareToolbar", "svgCompareCount", "svgCompareButton", "svgCompareDialog", "svgComparePanels",
@@ -981,9 +981,6 @@ async function runTest(targetId = null, session = null, retry) {
   });
 }
 
-function updateProtocolFields() {
-  ui.modelTemperature.max = ui.modelProtocol.value === "anthropic" ? "1" : "2";
-}
 
 function readModelForm() {
   const name = ui.modelName.value.trim();
@@ -996,9 +993,8 @@ function readModelForm() {
   if (apiKey.length < 8 || /[\r\n]/.test(apiKey)) throw new Error("请填写有效的 API Key");
   const temperature = ui.modelTemperature.value === "" ? null : Number(ui.modelTemperature.value);
   if (temperature !== null && (!Number.isFinite(temperature) || temperature < 0 || temperature > 2)) throw new Error("Temperature 必须介于 0 和 2 之间");
-  if (ui.modelProtocol.value === "anthropic" && temperature > 1) throw new Error("Anthropic Temperature 必须介于 0 和 1 之间");
   const pricing = normalizePricing({ input: ui.inputPrice.value, cachedInput: ui.cachedInputPrice.value, output: ui.outputPrice.value });
-  return { name, model, apiKey, baseUrl: url.toString().replace(/\/$/, ""), temperature, wire: ui.modelProtocol.value, reasoningEffort: ui.modelEffort.value, pricing };
+  return { name, model, apiKey, baseUrl: url.toString().replace(/\/$/, ""), temperature, wire: "auto", reasoningEffort: ui.modelEffort.value, pricing };
 }
 
 function cancelModelLookup() {
@@ -1026,14 +1022,12 @@ function editModel(config = null) {
   ui.modelId.value = config?.model || "";
   ui.modelEffort.value = config?.reasoningEffort || "default";
   ui.modelTemperature.value = config?.temperature ?? "";
-  ui.modelProtocol.value = config?.wire || "auto";
-  updateProtocolFields();
   const pricing = normalizePricing(config?.pricing);
   ui.inputPrice.value = pricing.input ?? "";
   ui.cachedInputPrice.value = pricing.cachedInput ?? "";
   ui.outputPrice.value = pricing.output ?? "";
   ui.pricingParameters.open = Object.values(pricing).some((value) => value !== null);
-  ui.advancedParameters.open = Boolean(config && (config.reasoningEffort !== "default" || config.wire !== "auto" || config.temperature !== null));
+  ui.advancedParameters.open = Boolean(config && (config.reasoningEffort !== "default" || config.temperature !== null));
   ui.importConfiguration.open = false;
   ui.importStatus.textContent = "文本和截图只在本机解析";
   ui.configurationTools.hidden = !config;
@@ -1107,7 +1101,7 @@ async function fetchModels() {
   ui.loadModels.textContent = "停止读取";
   ui.modelLookupStatus.textContent = "正在读取可用模型…";
   try {
-    const response = await fetch("/api/models", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ baseUrl, apiKey, wire: ui.modelProtocol.value }), signal: controller.signal });
+    const response = await fetch("/api/models", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ baseUrl, apiKey, wire: "auto" }), signal: controller.signal });
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`);
     if (modelFetchController !== controller || !ui.modelDialog.open) return;
@@ -1127,15 +1121,6 @@ async function fetchModels() {
   }
 }
 
-function fillImportedFields(parsed) {
-  const fields = { baseUrl: ui.modelBaseUrl, apiKey: ui.modelApiKey, model: ui.modelId, wire: ui.modelProtocol, reasoningEffort: ui.modelEffort };
-  Object.entries(fields).forEach(([name, element]) => { if (parsed[name]) element.value = parsed[name]; });
-  updateProtocolFields();
-  if (parsed.wire || parsed.reasoningEffort) ui.advancedParameters.open = true;
-  ui.importStatus.textContent = parsed.found ? `已填充 ${parsed.found} 个字段，请核对后保存` : "没有识别到配置，请核对粘贴内容";
-  cancelModelLookup();
-  if (parsed.baseUrl && !parsed.model) ui.modelLookupStatus.textContent = "导入配置未指定模型，请拉取或手动核对完整 ID。";
-}
 
 
 
@@ -1143,7 +1128,6 @@ const batchFields = [
   ["batchModelEnabled", "batchModel", "model"],
   ["batchEffortEnabled", "batchEffort", "reasoningEffort"],
   ["batchTemperatureEnabled", "batchTemperature", "temperature"],
-  ["batchProtocolEnabled", "batchProtocol", "wire"],
 ];
 
 function openBatchSettings() {
@@ -1164,7 +1148,6 @@ function submitBatch(event) {
   if (Object.hasOwn(updates, "model") && (!updates.model || /[\r\n]/.test(updates.model))) { formError(ui.batchError, "请输入有效的模型 ID"); return; }
   try {
     const next = applyBatchConfigUpdates(configs, selected, updates);
-    if (next.some((config) => selected.has(config.id) && config.wire === "anthropic" && config.temperature > 1)) throw new Error("Anthropic Temperature 不能超过 1，请同时调整温度或恢复默认");
     const changedIds = new Set(next.filter((config, index) => config !== configs[index]).map((config) => config.id));
     saveConfigs(next);
     if (isTesting()) { renderModels(); ui.batchDialog.close(); showToast("设置将在下次测试生效"); return; }
@@ -1305,7 +1288,6 @@ ui.modelOptions.addEventListener("change", () => {
   }
 });
 ui.modelId.addEventListener("input", () => { ui.modelOptions.value = ui.modelId.value.trim(); });
-ui.modelProtocol.addEventListener("change", () => { cancelModelLookup(); updateProtocolFields(); });
 ui.modelBaseUrl.addEventListener("input", cancelModelLookup);
 ui.modelApiKey.addEventListener("input", cancelModelLookup);
 ui.batchSettings.addEventListener("click", openBatchSettings);

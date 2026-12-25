@@ -142,6 +142,7 @@ await page.route("**/*",async route => {
   if(url.origin!==base) { errors.push("Unexpected external request"); return route.abort(); }
   if (url.pathname === "/api/compare") {
     const data = r.postDataJSON();
+    assert.ok(data.configs.every(config=>config.wire === "auto"));
     if ("retry" in data) {
       assert.equal(data.retry,true);
       assert.equal(data.configs.length,1);
@@ -151,6 +152,7 @@ await page.route("**/*",async route => {
     assert.equal(data.prompt,await frame.locator("#benchmarkPrompt").textContent());
   }
   const response=await service(new Request(r.url(),{headers:{...r.headers(),host:url.host},method:r.method(),body:r.postDataBuffer()}));
+  if (response.status === 404) errors.push("Missing resource " + url.pathname);
   const headers=Object.fromEntries(response.headers);
   if(headers["content-security-policy"]) headers["content-security-policy"]=headers["content-security-policy"].replace("wails://localhost","http://localhost:3456");
   return route.fulfill({status:response.status, headers,body:Buffer.from(await response.arrayBuffer())});
@@ -982,13 +984,14 @@ try {
   await $("#batchSettings").click();
   assert.ok(await $("#batchDialog .primary-button").isDisabled());
   assert.equal(await $("#batchDialog .settings-route").textContent(),"2 个模型");
-  assert.equal(await $("#batchDialog :is(select,input[type=number]):disabled").count(),3);
+  assert.equal(await $("#batchDialog :is(select,input[type=number]):disabled").count(),2);
+  assert.equal(await $("#modelProtocol,#batchProtocol,#batchProtocolEnabled").count(),0);
   await screenshot("batch");
-  await $("#batchProtocolEnabled").check();
+  await $("#batchEffortEnabled").check();
   assert.ok(await $("#batchDialog .primary-button").isEnabled());
-  assert.ok(await $("#batchProtocol").isEnabled());
+  assert.ok(await $("#batchEffort").isEnabled());
   assert.ok(await $("#batchTemperature").isDisabled());
-  await $("#batchProtocolEnabled").uncheck();
+  await $("#batchEffortEnabled").uncheck();
   assert.ok(await $("#batchDialog .primary-button").isDisabled());
   await page.keyboard.press("Escape");
   waitForBenchmark = Promise.withResolvers();
@@ -1704,6 +1707,8 @@ try {
   await page.goto("about:blank");
   const savedState = JSON.parse(await readFile(stateFile,"utf8"));
   const savedTarget = JSON.parse(savedState["apicheck.compareConfigs.v1"]).find(c=>c.model===fixtures[0]&&!c.id.startsWith("acct-"));
+  savedState["apicheck.compareConfigs.v1"] = JSON.stringify(JSON.parse(savedState["apicheck.compareConfigs.v1"])
+    .map(config=>({...config,wire:"anthropic"})));
   savedState["apicheck.selectedConfigs.v1"] = JSON.stringify([savedTarget.id]);
   savedState["apicheck.benchmark.v1"] = JSON.stringify(BENCHMARK.id);
   savedState["apicheck.compareResults.v1"] = JSON.stringify({
@@ -1784,9 +1789,8 @@ try {
   await editPaused.click();
   if (!await $("#advancedParameters").evaluate(el=>el.open)) await $("#advancedParameters summary").click();
   await waitForDisclosures();
-  await $("#modelProtocol").selectOption("anthropic");
-  assert.equal(await $("#modelTemperature").getAttribute("max"),"1");
-  await $("#modelTemperature").fill("1.5");
+  assert.equal(await $("#modelTemperature").getAttribute("max"),"2");
+  await $("#modelTemperature").fill("2.5");
   await $("#advancedParameters summary").click();
   await waitForDisclosures();
   await $("#saveModel").click();

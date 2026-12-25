@@ -12,9 +12,6 @@ export function mountSettings({ui, node, icon, platform, openDialog, copyText}) 
   ui.loadModels.remove();
   ui.configurationTools.remove();
   ui.importConfiguration.remove();
-  for (const select of [ui.modelProtocol, ui.batchProtocol]) {
-    select.querySelector('option[value="gemini"]')?.remove();
-  }
 
   function prepareForm(form) {
     const dialog = form.closest("dialog");
@@ -83,7 +80,6 @@ export function mountSettings({ui, node, icon, platform, openDialog, copyText}) 
     unit.textContent = pricingParameters.open || prices.some(input=>input.value !== "") ? "USD / 百万 Token" : "未设置";
   }
   advancedParameters.addEventListener("input",updatePreview);
-  ui.modelProtocol.addEventListener("change",updatePreview);
   pricingParameters.addEventListener("toggle",updatePreview);
   modelForm.querySelector(".modal-footer").prepend(node("small","","仅在玉衡内生效"));
 
@@ -95,7 +91,6 @@ export function mountSettings({ui, node, icon, platform, openDialog, copyText}) 
   batch.heading.after(ui.batchDescription);
   ui.batchDescription.textContent = "只修改勾选的参数";
   batchDialog.setAttribute("aria-describedby","batchDescription");
-  batchForm.querySelector(".modal-content").prepend(ui.batchProtocol.closest(".batch-field"));
   ui.batchTemperatureEnabled.parentElement.replaceChildren(ui.batchTemperatureEnabled,"温度");
   for (const field of batchForm.querySelectorAll(".batch-field")) {
     field.querySelector("select,input[type=number]").setAttribute("aria-label",field.querySelector("label").textContent.trim());
@@ -119,7 +114,7 @@ export function mountSettings({ui, node, icon, platform, openDialog, copyText}) 
     batch(size) {
       count.textContent = size + " 个模型";
       batch.save.disabled = true;
-      openDialog(batchDialog,ui.batchProtocolEnabled);
+      openDialog(batchDialog,ui.batchEffortEnabled);
       batchDialog.querySelector(".modal-content").scrollTop = 0;
     },
   };

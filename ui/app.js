@@ -17083,7 +17083,7 @@ async function openWorkspace(keys) {
   const saved = JSON.parse(state[keys.configs] || "[]");
   const keyFor = (config) => config.id.startsWith("acct-") ? config.id : config.model;
   const auditChoice = saved.find((config) => config.auditChoice === true)?.id;
-  const settings2 = new Map(saved.map(({ auditChoice: auditChoice2, ...config }) => [keyFor(config), config]));
+  const settings2 = new Map(saved.map(({ auditChoice: auditChoice2, wire, ...config }) => [keyFor(config), config]));
   const byModel = /* @__PURE__ */ new Map(), accounts = /* @__PURE__ */ new Map(), icons = /* @__PURE__ */ new Map();
   function applyCatalog({ models, directory = [], icons: marks = {} }) {
     byModel.clear();
@@ -17175,8 +17175,8 @@ async function openWorkspace(keys) {
     changed();
   }
   function rememberModels(configs2) {
-    for (const { model, name, id, wire, reasoningEffort, temperature, pricing } of configs2) {
-      settings2.set(keyFor({ id, model }), { model, name, id, wire, reasoningEffort, temperature, pricing });
+    for (const { model, name, id, reasoningEffort, temperature, pricing } of configs2) {
+      settings2.set(keyFor({ id, model }), { model, name, id, reasoningEffort, temperature, pricing });
     }
     saveSettings();
   }
@@ -19069,9 +19069,6 @@ function mountSettings({ ui: ui2, node: node2, icon: icon2, platform: platform2,
   ui2.loadModels.remove();
   ui2.configurationTools.remove();
   ui2.importConfiguration.remove();
-  for (const select of [ui2.modelProtocol, ui2.batchProtocol]) {
-    select.querySelector('option[value="gemini"]')?.remove();
-  }
   function prepareForm(form) {
     const dialog = form.closest("dialog");
     dialog.classList.add("settings-dialog");
@@ -19137,7 +19134,6 @@ function mountSettings({ ui: ui2, node: node2, icon: icon2, platform: platform2,
     unit.textContent = pricingParameters.open || prices.some((input) => input.value !== "") ? "USD / \u767E\u4E07 Token" : "\u672A\u8BBE\u7F6E";
   }
   advancedParameters.addEventListener("input", updatePreview);
-  ui2.modelProtocol.addEventListener("change", updatePreview);
   pricingParameters.addEventListener("toggle", updatePreview);
   modelForm.querySelector(".modal-footer").prepend(node2("small", "", "\u4EC5\u5728\u7389\u8861\u5185\u751F\u6548"));
   const batch = prepareForm(batchForm);
@@ -19148,7 +19144,6 @@ function mountSettings({ ui: ui2, node: node2, icon: icon2, platform: platform2,
   batch.heading.after(ui2.batchDescription);
   ui2.batchDescription.textContent = "\u53EA\u4FEE\u6539\u52FE\u9009\u7684\u53C2\u6570";
   batchDialog.setAttribute("aria-describedby", "batchDescription");
-  batchForm.querySelector(".modal-content").prepend(ui2.batchProtocol.closest(".batch-field"));
   ui2.batchTemperatureEnabled.parentElement.replaceChildren(ui2.batchTemperatureEnabled, "\u6E29\u5EA6");
   for (const field of batchForm.querySelectorAll(".batch-field")) {
     field.querySelector("select,input[type=number]").setAttribute("aria-label", field.querySelector("label").textContent.trim());
@@ -19172,7 +19167,7 @@ function mountSettings({ ui: ui2, node: node2, icon: icon2, platform: platform2,
     batch(size) {
       count3.textContent = size + " \u4E2A\u6A21\u578B";
       batch.save.disabled = true;
-      openDialog2(batchDialog, ui2.batchProtocolEnabled);
+      openDialog2(batchDialog, ui2.batchEffortEnabled);
       batchDialog.querySelector(".modal-content").scrollTop = 0;
     }
   };
@@ -20003,7 +19998,6 @@ var ui = Object.fromEntries([
   "modelId",
   "modelEffort",
   "modelTemperature",
-  "modelProtocol",
   "modelFormError",
   "modelCatalog",
   "modelOptions",
@@ -20030,8 +20024,6 @@ var ui = Object.fromEntries([
   "batchEffort",
   "batchTemperatureEnabled",
   "batchTemperature",
-  "batchProtocolEnabled",
-  "batchProtocol",
   "resultDialog",
   "resultDialogHeading",
   "resultDetailModel",
@@ -20976,9 +20968,6 @@ async function runTest(targetId = null, session = null, retry) {
     return result && !result.loading && !result.pending && !result.error && !result.notice;
   });
 }
-function updateProtocolFields() {
-  ui.modelTemperature.max = ui.modelProtocol.value === "anthropic" ? "1" : "2";
-}
 function readModelForm() {
   const name = ui.modelName.value.trim();
   const model = ui.modelId.value.trim();
@@ -20990,9 +20979,8 @@ function readModelForm() {
   if (apiKey.length < 8 || /[\r\n]/.test(apiKey)) throw new Error("\u8BF7\u586B\u5199\u6709\u6548\u7684 API Key");
   const temperature = ui.modelTemperature.value === "" ? null : Number(ui.modelTemperature.value);
   if (temperature !== null && (!Number.isFinite(temperature) || temperature < 0 || temperature > 2)) throw new Error("Temperature \u5FC5\u987B\u4ECB\u4E8E 0 \u548C 2 \u4E4B\u95F4");
-  if (ui.modelProtocol.value === "anthropic" && temperature > 1) throw new Error("Anthropic Temperature \u5FC5\u987B\u4ECB\u4E8E 0 \u548C 1 \u4E4B\u95F4");
   const pricing = normalizePricing({ input: ui.inputPrice.value, cachedInput: ui.cachedInputPrice.value, output: ui.outputPrice.value });
-  return { name, model, apiKey, baseUrl: url.toString().replace(/\/$/, ""), temperature, wire: ui.modelProtocol.value, reasoningEffort: ui.modelEffort.value, pricing };
+  return { name, model, apiKey, baseUrl: url.toString().replace(/\/$/, ""), temperature, wire: "auto", reasoningEffort: ui.modelEffort.value, pricing };
 }
 function cancelModelLookup() {
   modelFetchController?.abort();
@@ -21016,14 +21004,12 @@ function editModel(config = null) {
   ui.modelId.value = config?.model || "";
   ui.modelEffort.value = config?.reasoningEffort || "default";
   ui.modelTemperature.value = config?.temperature ?? "";
-  ui.modelProtocol.value = config?.wire || "auto";
-  updateProtocolFields();
   const pricing = normalizePricing(config?.pricing);
   ui.inputPrice.value = pricing.input ?? "";
   ui.cachedInputPrice.value = pricing.cachedInput ?? "";
   ui.outputPrice.value = pricing.output ?? "";
   ui.pricingParameters.open = Object.values(pricing).some((value) => value !== null);
-  ui.advancedParameters.open = Boolean(config && (config.reasoningEffort !== "default" || config.wire !== "auto" || config.temperature !== null));
+  ui.advancedParameters.open = Boolean(config && (config.reasoningEffort !== "default" || config.temperature !== null));
   ui.importConfiguration.open = false;
   ui.importStatus.textContent = "\u6587\u672C\u548C\u622A\u56FE\u53EA\u5728\u672C\u673A\u89E3\u6790";
   ui.configurationTools.hidden = !config;
@@ -21114,7 +21100,7 @@ async function fetchModels() {
   ui.loadModels.textContent = "\u505C\u6B62\u8BFB\u53D6";
   ui.modelLookupStatus.textContent = "\u6B63\u5728\u8BFB\u53D6\u53EF\u7528\u6A21\u578B\u2026";
   try {
-    const response = await fetch2("/api/models", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ baseUrl, apiKey, wire: ui.modelProtocol.value }), signal: controller.signal });
+    const response = await fetch2("/api/models", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ baseUrl, apiKey, wire: "auto" }), signal: controller.signal });
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`);
     if (modelFetchController !== controller || !ui.modelDialog.open) return;
@@ -21139,8 +21125,7 @@ async function fetchModels() {
 var batchFields = [
   ["batchModelEnabled", "batchModel", "model"],
   ["batchEffortEnabled", "batchEffort", "reasoningEffort"],
-  ["batchTemperatureEnabled", "batchTemperature", "temperature"],
-  ["batchProtocolEnabled", "batchProtocol", "wire"]
+  ["batchTemperatureEnabled", "batchTemperature", "temperature"]
 ];
 function openBatchSettings() {
   if (!selected.size) return;
@@ -21167,7 +21152,6 @@ function submitBatch(event) {
   }
   try {
     const next = applyBatchConfigUpdates(configs, selected, updates);
-    if (next.some((config) => selected.has(config.id) && config.wire === "anthropic" && config.temperature > 1)) throw new Error("Anthropic Temperature \u4E0D\u80FD\u8D85\u8FC7 1\uFF0C\u8BF7\u540C\u65F6\u8C03\u6574\u6E29\u5EA6\u6216\u6062\u590D\u9ED8\u8BA4");
     const changedIds = new Set(next.filter((config, index) => config !== configs[index]).map((config) => config.id));
     saveConfigs(next);
     if (isTesting()) {
@@ -21300,10 +21284,6 @@ ui.modelOptions.addEventListener("change", () => {
 });
 ui.modelId.addEventListener("input", () => {
   ui.modelOptions.value = ui.modelId.value.trim();
-});
-ui.modelProtocol.addEventListener("change", () => {
-  cancelModelLookup();
-  updateProtocolFields();
 });
 ui.modelBaseUrl.addEventListener("input", cancelModelLookup);
 ui.modelApiKey.addEventListener("input", cancelModelLookup);
