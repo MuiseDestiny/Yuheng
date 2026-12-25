@@ -1,7 +1,7 @@
 // Exercise the actual built entry in Magpie's Bun runtime using a loopback fixture.
 import { numericFixture } from "./fixture.mjs";
 import assert from "node:assert/strict";
-import { BENCHMARK } from "../public/benchmark.js";
+import { BENCHMARK, SVG_BENCHMARK } from "../public/benchmark.js";
 import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { homedir, tmpdir } from "node:os";
@@ -41,10 +41,13 @@ const stopped = Promise.withResolvers();
 const received = Promise.withResolvers();
 const mock = Bun.serve({
   hostname: "127.0.0.1", port: 0,
-  fetch(request) {
+  async fetch(request) {
     if (new URL(request.url).pathname === "/v1/models") return Response.json({data:[{id:model}]});
     if (new URL(request.url).pathname === "/v1/magpie/accounts") return Response.json({data:[{provider:"demo",kind:"key",pin:"paused",on:false,label:"测试",models:["model"]}]});
     if (request.headers.get("x-magpie-account")==="paused") return Response.json({object:"response",id:"fixture",output_text:numericFixture()});
+    if ((await request.json()).input === SVG_BENCHMARK.prompt) {
+      return Response.json({object:"response",id:"drawing",output_text:"<svg><circle r='5'/></svg>"});
+    }
     if (hang) {
       received.resolve();
       request.signal.addEventListener("abort", () => stopped.resolve(true), {once:true});
@@ -94,7 +97,15 @@ try {
   assert.equal(page.count,3);
   assert.equal(page.items.filter(r=>r.stopped).length,1);
   assert.equal(page.items.find(r=>r.kind==="candy" && !r.stopped).targets[0].state,"correct");
-  console.log("Bun entry, duplicate startup, models, cancellation, retry, SSE and timeline passed");
+  const board = async kind => (await fetch(base + "/api/ranking?kind=" + kind,{proxy:null,headers:{"x-apicheck":ticket}})).json();
+  assert.equal((await board("candy")).history[0].count,1);
+  assert.equal((await board("fingerprint")).history[0].count,1);
+  const drawing = await post("/api/compare",{...body,prompt:SVG_BENCHMARK.prompt});
+  const art = (await drawing.text()).trim().split("\n").map(JSON.parse).find(e=>e.type==="result");
+  const rated = await post("/api/drawing-rating",{id:art.runId,index:0,stars:4});
+  assert.equal(rated.status,200);
+  assert.equal((await board("pelican")).history[0].score,4);
+  console.log("Bun entry, duplicate startup, models, cancellation, retry, SSE, timeline and ranking passed");
 } finally {
   mock.stop(true);
 }

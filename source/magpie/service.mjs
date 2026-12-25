@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { runAudit, validateAuditConfig } from "../src/audit.mjs";
 import { runComparison, validateCompareInput } from "../src/compare.mjs";
+import { normalizeAnthropicUsage, normalizeUsage } from "../src/core.mjs";
 import { BENCHMARKS, SVG_BENCHMARK } from "../public/benchmark.js";
 import { gatewayConfig } from "./gateway.mjs";
 import { loadCatalog, scopedRequester } from "./catalog.mjs";
@@ -119,6 +120,7 @@ function streamEvents(run, input, requester, signal, history) {
       const emit = event => {
         if (combined.aborted) return;
         history?.capture(event);
+        if (event.type === "result" && history) event.runId = history.id;
         sink.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
       };
       combined.addEventListener("abort", stop, { once:true });
@@ -198,6 +200,7 @@ export function createService({ port, uiDir, stateDir, downloads, requester, mar
         const {date,count} = await referenceInfo();
         return reply({date,count});
       }
+      if (request.method === "GET" && path === "/api/ranking") return reply(await timeline.ranking(url.searchParams.get("kind")));
       if (request.method === "GET" && path === "/api/timeline") {
         const id = url.searchParams.get("id");
         return reply(id ? await timeline.detail(id) : await timeline.list(url.searchParams.get("before"),url.searchParams.get("kind")));
@@ -224,6 +227,7 @@ export function createService({ port, uiDir, stateDir, downloads, requester, mar
         return reply({ error: "请求内容过大" }, 413);
       }
       const body = JSON.parse(raw);
+      if (path === "/api/drawing-rating") return reply(await timeline.rateDrawing(body));
       if (path === "/api/state") {
         if (ticket !== session && !handoff.accepts(ticket)) return reply({error:"页面已由新会话接管"},403);
         const text = serializedState(body);
@@ -264,10 +268,21 @@ export function createService({ port, uiDir, stateDir, downloads, requester, mar
       const validated = audit ? [{ ...validateAuditConfig(input), id:input.id }]
         : validateCompareInput(fingerprint ? {prompt:BENCHMARKS[0].prompt,configs} : input).configs;
       if (fingerprint) input = { configs:validated };
-      const run = audit ? (input,emit,request,signal) => runAudit(input, event => emit(gatewayEvent(event)),request,signal)
-        : fingerprint ? runFingerprint : runComparison;
       const kind = audit ? "audit" : fingerprint ? "fingerprint" : task === SVG_BENCHMARK ? "pelican" : "candy";
       const history = await timeline.begin(kind, validated, body, routes);
+      const run = audit ? (input,emit,request,signal) => {
+        // Measure the same first successful probe as the audit latency check.
+        let measured = false;
+        return runAudit(input, event => emit(gatewayEvent(event)), async (url,options) => {
+          const response = await request(url,options);
+          if (!measured && response.ok && response.json && options.method === "POST") {
+            const normalize = input.wire === "anthropic" ? normalizeAnthropicUsage : normalizeUsage;
+            history?.baseline(response.totalMs,normalize(response.json.usage));
+            measured = true;
+          }
+          return response;
+        },signal);
+      } : fingerprint ? runFingerprint : runComparison;
       const requestTarget = taskRequester(scopedRequester(requester, routes), task, body.prompt);
       return new Response(streamEvents(run, input, requestTarget, request.signal, history), {
         headers: { ...cors, "content-type": "application/x-ndjson; charset=utf-8" },

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { generateChallenges, loadDetector, buildRequest, parseNumbers } from "./vendor/lmfpd-sdk/index.js";
 import { createProviderStreamAccumulator, parseProviderResponse } from "../src/core.mjs";
 import { providerEndpoint, providerHeaders } from "../src/provider.mjs";
+import { resultTokenCount } from "../public/benchmark.js";
 
 const source = new URL(import.meta.url.endsWith("/fingerprint.mjs") ? "../../references/" : "./references/", import.meta.url);
 const formats = { responses:"responses", "chat-completions":"chat_completions", anthropic:"messages" };
@@ -55,7 +56,8 @@ async function sample(config, challenge, request, signal, progress) {
     if (!response.streamed && (data?.error || ["failed","incomplete"].includes(data?.status) ||
         data?.choices?.[0]?.finish_reason === "length" || data?.stop_reason === "max_tokens")) return { error:"输出未完成", wire };
     const result = response.streamed ? stream.finish() : parseProviderResponse(data, wire);
-    return { wire, text:result.text || "", count:parseNumbers(result.text).length, ms:response.totalMs };
+    return { wire, text:result.text || "", count:parseNumbers(result.text).length, ms:response.totalMs,
+      tokens:resultTokenCount(result.usage || {}) };
   }
 }
 
@@ -80,7 +82,7 @@ async function evaluate(config, challenges, detector, request, emit, signal) {
     const error = result.error || (count < Math.ceil(expected * 0.55) ? "有效数字不足" : "");
     report(count, error ? "failed" : "done");
     return {
-      stats: {expected, count, error, wire:result.wire, ms:result.ms},
+      stats: {expected, count, error, wire:result.wire, ms:result.ms, tokens:result.tokens},
       output: error ? null : {text:result.text, expected_count:expected},
     };
   }));

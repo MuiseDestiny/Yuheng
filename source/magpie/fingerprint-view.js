@@ -263,9 +263,10 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
       }
       const response = await platform.request("/api/fingerprint",{
         method:"POST",signal,headers:{"content-type":"application/json"},
-        body:JSON.stringify({configs:targets.map(({id,model,wire,reasoningEffort})=>({id,model,wire,reasoningEffort}))}),
+        body:JSON.stringify({retry:Boolean(retry),configs:targets.map(({id,model,wire,reasoningEffort})=>({id,model,wire,reasoningEffort}))}),
       });
       await readComparisonStream(response,event=>{
+        if (event.type === "start") platform.refreshRankings();
         if (event.type === "sample" && running.has(event.id)) {
           const {index,count,expected,state} = event;
           const sample = {count,expected,state};

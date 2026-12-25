@@ -9,6 +9,7 @@ import { restoreResultSnapshot } from "../public/result-state.js";
 import { sanitizeAuditCheck, sanitizeAuditSummary, normalizeAuditReport } from "../public/audit-view.js";
 import { normalizeAuditRanking } from "../public/audit-ranking.js";
 import { readUsage } from "../public/usage-metrics.js";
+import { buildRanking, canRateDrawing, rankingEntries, rankingKinds } from "./ranking.mjs";
 
 const pageSize = 16;
 const validId = /^\d{13}-[a-f0-9-]{36}(?:-(candy|pelican|audit|fingerprint))?$/;
@@ -32,10 +33,13 @@ function comparison(result, task, conversation) {
 }
 
 function fingerprint(result) {
-  const candidates = (result.candidates || []).map(({name, probability}) => ({name, probability}));
+  const candidates = (result.candidates || []).map(({name, model, probability}) => ({name, model, probability}));
   const samples = (result.samples || []).map(({expected,count,error,ms}) => ({expected,count,error,ms}));
+  const counts = result.samples?.map(sample=>sample.tokens);
+  const usage = counts?.length === 3 && counts.every(n=>Number.isSafeInteger(n) && n > 0)
+    ? {totalTokens:counts.reduce((sum,n)=>sum+n,0)} : undefined;
   return { state:result.decision, totalMs:result.elapsed, used:result.used, candidates, samples,
-    completeRanking:result.completeRanking === true, bankDate:result.bankDate };
+    usage, completeRanking:result.completeRanking === true, bankDate:result.bankDate };
 }
 
 // Import only retained evidence. Older snapshots, short answer history and
@@ -151,8 +155,10 @@ function capture(run, configs) {
 // No unbounded history in the 12 MiB workspace snapshot or in initial page data.
 export function createTimeline(stateDir, readState) {
   const dir = join(stateDir, "timeline");
-  const active = new Set();
+  const active = new Map();
   const cache = new Map();
+  const scores = new Map();
+  const writes = new Map();
   let preparing, warning = "";
   const path = id => join(dir, id + ".json");
   const makeId = (at,kind) => String(at).padStart(13,"0") + "-" + randomUUID() + "-" + kind;
@@ -180,25 +186,28 @@ export function createTimeline(stateDir, readState) {
   async function detail(id) {
     if (!validId.test(id) || active.has(id)) throw new Error("测试记录不可用");
     const run = JSON.parse(await readFile(path(id),"utf8"));
-    if (run.id !== id || !Number.isFinite(run.at) || !["candy","pelican","audit","fingerprint"].includes(run.kind)
-      || !Array.isArray(run.targets) || !run.targets.length || run.targets.some(t => !t?.model)) throw new Error("测试记录格式无效");
+    if (run.id !== id || !Number.isFinite(run.at) || !rankingKinds.includes(run.kind)
+      || !Array.isArray(run.targets) || !run.targets.length || run.targets.some(t => typeof t?.model !== "string" || !t.model)) throw new Error("测试记录格式无效");
     return run;
   }
   const legacyKinds = new Map();
-  async function list(before,kind) {
+  async function runIds(kind, includeActive = false) {
     await prepare();
     const ids = [];
     for (const file of await readdir(dir)) {
       if (!file.endsWith(".json")) continue;
       const id = file.slice(0,-5), match = validId.exec(id);
-      if (!match || active.has(id)) continue;
+      if (!match || (!includeActive && active.has(id))) continue;
       if (kind && !match[1] && !legacyKinds.has(id)) {
         try { legacyKinds.set(id,(await detail(id)).kind); }
         catch { warning = "部分旧记录无法读取。"; continue; }
       }
       if (!kind || kind === (match[1] || legacyKinds.get(id))) ids.push(id);
     }
-    ids.sort().reverse();
+    return ids.sort().reverse();
+  }
+  async function list(before,kind) {
+    const ids = await runIds(kind);
     const page = before ? ids.filter(id => id < before) : ids;
     const items = [];
     for (const id of page.slice(0, pageSize)) {
@@ -213,6 +222,56 @@ export function createTimeline(stateDir, readState) {
     }
     return { items, count:ids.length, more:page.length > pageSize, pending:active.size > 0, warning };
   }
+  async function ranking(kind) {
+    if (!rankingKinds.includes(kind)) throw new Error("请选择测试类型");
+    const runs = [];
+    let skipped = 0;
+    for (const id of await runIds(kind,true)) {
+      const live = active.get(id);
+      if (live) {
+        runs.push(rankingEntries({...live,pending:true}));
+        continue;
+      }
+      // Cache only summaries. Share in-flight reads and discard stale entries
+      // on an edit, even if another ranking request is still loading.
+      if (!scores.has(id)) scores.set(id,detail(id).then(rankingEntries));
+      try { runs.push(await scores.get(id)); }
+      catch { scores.delete(id); skipped++; }
+    }
+    return {...buildRanking(kind,runs),skipped};
+  }
+  // Different drawings in the same batch share a file. Serialize edits with
+  // the final stream flush so a late result can never erase a saved star.
+  async function serialize(id, operation) {
+    const next = (writes.get(id) || Promise.resolve()).then(operation,operation);
+    writes.set(id,next);
+    try { return await next; }
+    finally { if (writes.get(id) === next) writes.delete(id); }
+  }
+  async function replace(run) {
+    const file = path(run.id);
+    const temp = file + "." + randomUUID() + ".tmp";
+    await write(temp,run);
+    await rename(temp,file);
+    cache.delete(run.id);
+    scores.delete(run.id);
+  }
+  async function rateDrawing({id,index,stars}) {
+    if (typeof id !== "string" || !validId.test(id) || !Number.isInteger(index) || index < 0
+        || !Number.isInteger(stars) || stars < 0 || stars > 5) throw new Error("绘图评分无效");
+    return serialize(id,async()=>{
+      const live = active.get(id);
+      const run = live || await detail(id);
+      const item = run.targets[index];
+      if (run.kind !== "pelican" || !item || !canRateDrawing(item)) throw new Error("没有可评分的绘图");
+      const previous = item.stars;
+      if (stars) item.stars = stars;
+      else delete item.stars;
+      try { await replace(live ? {...run,interrupted:true} : run); }
+      catch (error) { item.stars = previous; throw error; }
+      return {stars};
+    });
+  }
   async function begin(kind, configs, body, routes) {
     const at = Date.now();
     const run = { id:makeId(at,kind), at, kind, targets:configs.map(({model,id,reasoningEffort,wire,temperature}) => ({
@@ -226,7 +285,8 @@ export function createTimeline(stateDir, readState) {
       run.cacheProbe = body.cacheProbe === true;
       run.conversation = body.conversation === true;
     }
-    active.add(run.id);
+    if (body.retry === true && configs.length === 1 && kind !== "audit") run.retry = true;
+    active.set(run.id,run);
     const file = path(run.id);
     try {
       await prepare();
@@ -238,19 +298,23 @@ export function createTimeline(stateDir, readState) {
       return null;
     }
     return {
+      id:run.id,
       capture:capture(run,configs),
+      baseline(totalMs,usage) {
+        Object.assign(run.targets[0],{totalMs,usage:readUsage(usage)});
+      },
       async finish(stopped, error) {
-        try {
-          if (stopped) run.stopped = true;
-          else if (error) run.error = redact(error.message).slice(0,400);
-          const temp = file + ".tmp";
-          await write(temp,run);
-          await rename(temp,file);
-        } catch {
-          warning = "未能保存本次测试详情，请检查本机存储空间和权限。";
-        } finally { active.delete(run.id); }
+        await serialize(run.id,async()=>{
+          try {
+            if (stopped) run.stopped = true;
+            else if (error) run.error = redact(error.message).slice(0,400);
+            await replace(run);
+          } catch {
+            warning = "未能保存本次测试详情，请检查本机存储空间和权限。";
+          } finally { active.delete(run.id); }
+        });
       },
     };
   }
-  return { importPrevious, begin, list, detail };
+  return { importPrevious, begin, list, detail, ranking, rateDrawing };
 }

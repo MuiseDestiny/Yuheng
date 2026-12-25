@@ -3,7 +3,8 @@ import test from "node:test";
 import { mkdtemp, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BENCHMARK } from "../public/benchmark.js";
+import { BENCHMARK, SVG_BENCHMARK } from "../public/benchmark.js";
+import { buildRanking, rankingEntries } from "./ranking.mjs";
 import { fingerprintTone } from "./fingerprint-match.js";
 import { gatewayOrigin, gatewayRequester } from "./gateway.mjs";
 import { createService } from "./service.mjs";
@@ -171,7 +172,7 @@ test("runs 14 checks with a gateway fixture including the deliberate invalid ali
     const { input, stream } = JSON.parse(init.body);
     const answer = input.match(/exactly (\w+)/)?.[1] || "fixture";
     if (stream) return new Response("data: " + JSON.stringify({ type: "response.output_text.delta", delta: answer }) + "\n\n", { headers: { "content-type":"text/event-stream" } });
-    return Response.json({ object:"response", id:"example", model, output_text:answer });
+    return Response.json({ object:"response", id:"example", model, output_text:answer, usage:{input_tokens:100,output_tokens:8} });
   });
   const audit = await call("api/audit", config);
   const report = JSON.parse((await audit.text()).trim().split("\n").at(-1));
@@ -187,6 +188,11 @@ test("runs 14 checks with a gateway fixture including the deliberate invalid ali
   assert.equal(items[0].targets[0].score,report.summary.overallScore);
   const saved = await (await call("api/timeline?id="+items[0].id)).json();
   assert.equal(saved.targets[0].checks.length,14);
+  const ranking = await (await call("api/ranking?kind=audit")).json();
+  assert.equal(ranking.current[0].tokens,108);
+  assert.ok(Number.isFinite(ranking.current[0].ms));
+  assert.equal(Math.round(ranking.current[0].quality),report.summary.overallScore);
+  assert.deepEqual(ranking.history,ranking.current);
   assert.doesNotMatch(JSON.stringify(saved),/magpie\.local|via-host|Bearer |apiKey|baseUrl/);
 });
 
@@ -288,7 +294,7 @@ test("real local detector scores 3 samples, partial runs omit probability, inter
     calls.push(init.headers["x-magpie-account"]);
     const count = calls.length;
     if (count>=7) return new Response('data: {"type":"response.output_text.delta","delta":"'+numericFixture()+'"}\n',{headers:{"content-type":"text/event-stream"}});
-    return Response.json({object:"response", id:"mock",output_text:count===6?"1, 2":numericFixture()});
+    return Response.json({object:"response", id:"mock",output_text:count===6?"1, 2":numericFixture(),usage:{total_tokens:count*100}});
   },targets());
   const ref = catalog.directory[0].accounts[0].ref;
   const run = async()=>events(await call("api/fingerprint",{configs:[{...config,id:ref}]}));
@@ -318,6 +324,11 @@ test("real local detector scores 3 samples, partial runs omit probability, inter
   const saved = await (await call("api/timeline?id="+items.find(r=>r.targets[0].state==="scored").id)).json();
   assert.equal(saved.targets[0].candidates.length,84);
   assert.equal(saved.targets[0].samples.length,3);
+  assert.equal(saved.targets[0].usage.totalTokens,600);
+  const ranking = await (await call("api/ranking?kind=fingerprint")).json();
+  assert.equal(ranking.current[0].score,0);
+  assert.equal(ranking.history[0].count,3);
+  assert.equal(ranking.history[0].tokens,1050);
   assert.equal(JSON.stringify(saved).includes(numericFixture()),false);
   assert.doesNotMatch(JSON.stringify(saved),/test\+|output_text|prompt|pin":/);
 });
@@ -447,6 +458,7 @@ test("history cursor stays stable while newer results arrive, broken entries are
   const timeline = createTimeline(dir,async()=>({"apicheck.answerHistory.v1":JSON.stringify({version:1,models:{unit:entries}})}));
   const first = await timeline.list();
   assert.equal(first.count,36);
+  assert.equal((await timeline.ranking("candy")).history[0].count,36);
   assert.equal(first.more,true);
   const live = await timeline.begin("candy",[config],{},new Map());
   assert.equal((await timeline.list()).pending,true);
@@ -463,6 +475,9 @@ test("history cursor stays stable while newer results arrive, broken entries are
   const recovered = await createTimeline(dir,async()=>({})).list();
   assert.equal(recovered.items[0].unreadable,true);
   assert.equal(recovered.items[1].targets[0].state,"correct");
+  const rank = await createTimeline(dir,async()=>({})).ranking("candy");
+  assert.equal(rank.skipped,1);
+  assert.equal(rank.history[0].count,36);
 });
 
 test("only a pre-masked Magpie key label is shown to distinguish credentials", async () => {
@@ -508,7 +523,6 @@ test("shows generation speed from reported output and distinguishes end-to-end a
 });
 
 test("edited prompts require an explicit known task and keep the correct per-wire output budget", async()=>{
-  const { SVG_BENCHMARK } = await import("../public/benchmark.js");
   const sent = [];
   const {call} = await fixture((url,init)=>{
     sent.push(JSON.parse(init.body));
@@ -533,6 +547,9 @@ test("edited prompts require an explicit known task and keep the correct per-wir
   assert.equal(candy.count,1);
   assert.equal(candy.items[0].custom,true);
   assert.equal(candy.items[0].targets[0].state,"unscored");
+  const rank = await (await call("api/ranking?kind=candy")).json();
+  assert.equal(rank.current[0].label,"待核对");
+  assert.deepEqual(rank.history,[]);
   assert.ok(!JSON.stringify(candy).includes(prompt));
   const history=(await call("api/timeline?id="+candy.items[0].id));
   assert.equal((await history.json()).prompt,prompt);
@@ -569,6 +586,107 @@ test("custom prompts validate local state and keep grading and export scoped to 
   assert.notEqual(candy.historyId,previousKey);
   assert.equal(art.custom,true);
   assert.equal(taskVerdict(results[0],candy).state,"correct");
+});
+
+test("drawing ratings persist per image and account, reruns replace only their current route",async()=>{
+  const svg = '<svg viewBox="0 0 10 10"><circle r="4"/></svg>';
+  const {call,dir,catalog} = await fixture(()=>Response.json({object:"response",id:"draw",output_text:svg}),targets());
+  const configs = catalog.directory[0].accounts.map(({ref})=>({...config,id:ref}));
+  const draw = async (targets,retry=false) => {
+    const stream = await events(await call("api/compare",{prompt:SVG_BENCHMARK.prompt,configs:targets,retry}));
+    return stream.find(event=>event.type === "result").runId;
+  };
+  const board = async()=> (await call("api/ranking?kind=pelican")).json();
+  const rate = (id,index,stars)=>call("api/drawing-rating",{id,index,stars});
+  assert.equal((await call("api/ranking?kind=all")).status,400);
+  assert.equal((await call("api/ranking?kind=pelican",null,{"x-apicheck":"wrong"})).status,403);
+  const id = await draw(configs);
+  const empty = await board();
+  assert.equal(empty.current[0].score,null);
+  assert.equal(empty.current[0].total,2);
+  assert.equal(empty.history.length,0);
+  assert.doesNotMatch(JSON.stringify(empty),/test\+|paint|<svg|circle|reasoning|apiKey|pin"/);
+  for (const invalid of [-1,6,3.5,"1",null]) assert.equal((await rate(id,0,invalid)).status,400);
+  assert.equal((await rate(id,2,4)).status,400);
+  assert.equal((await rate("../state",0,4)).status,400);
+  const responses = await Promise.all([rate(id,0,5),rate(id,1,1)]);
+  assert.deepEqual(responses.map(res=>res.status),[200,200]);
+  assert.equal((await board()).current[0].score,3);
+  assert.equal((await rate(id,1,3)).status,200);
+  const reopened = createTimeline(dir,async()=>assert.fail("existing timeline"));
+  const saved = await reopened.detail(id);
+  assert.deepEqual(saved.targets.map(t=>t.stars),[5,3]);
+  assert.ok(saved.targets.every(t=>t.text===svg));
+  assert.equal((await stat(join(dir,"timeline",id+".json"))).mode & 0o777,0o600);
+  const restored = await reopened.ranking("pelican");
+  assert.equal(restored.history[0].score,4);
+  assert.equal(restored.history[0].count,2);
+  const retry = await draw([configs[0]],true);
+  assert.notEqual(id,retry);
+  assert.equal((await board()).current[0].score,3);
+  assert.equal((await rate(retry,0,1)).status,200);
+  const updated = await board();
+  assert.equal(updated.current[0].score,2);
+  assert.equal(updated.current[0].total,2);
+  assert.equal(updated.history[0].score,3);
+  assert.equal(updated.history[0].count,3);
+  assert.equal((await rate(id,1,0)).status,200);
+  assert.equal((await board()).current[0].score,1);
+  assert.equal((await board()).history[0].count,2);
+  await draw([configs[1]]);
+  assert.equal((await board()).current[0].total,1);
+  assert.equal((await board()).current[0].score,null);
+  assert.equal((await board()).history[0].score,3);
+});
+
+test("rating a finished image while another is streaming survives the final flush and a failed second target",async()=>{
+  const dir = await mkdtemp(join(tmpdir(),"yuheng-ratings-"));
+  const timeline = createTimeline(dir,async()=>({}));
+  const run = await timeline.begin("pelican",[config,{...config,id:"two",model:"beta/demo"}],{},new Map());
+  const edit = index => timeline.rateDrawing({id:run.id,index,stars:4});
+  await assert.rejects(edit(0),/没有可评分/);
+  run.capture({type:"result",result:{id:config.id,text:"<svg></svg>"}});
+  run.capture({type:"delta",result:{id:"two",textDelta:"<svg>"}});
+  await edit(0);
+  const first = await timeline.ranking("pelican");
+  assert.equal(first.current[0].score,4);
+  assert.equal(first.current[1].label,"测试中");
+  const last = timeline.rateDrawing({id:run.id,index:0,stars:5});
+  run.capture({type:"result",result:{id:"two",text:"<svg>",error:"incomplete"}});
+  await Promise.all([last,run.finish(false)]);
+  await assert.rejects(edit(1),/没有可评分/);
+  const restored = await timeline.detail(run.id);
+  assert.equal(restored.targets[0].stars,5);
+  assert.equal(restored.targets[1].state,"error");
+  assert.equal(restored.interrupted,undefined);
+  assert.equal((await timeline.ranking("pelican")).history.length,1);
+  const candy = await timeline.begin("candy",[config],{},new Map());
+  candy.capture({type:"result",result:{id:config.id,text:"<svg></svg>"}});
+  await candy.finish(false);
+  await assert.rejects(timeline.rateDrawing({id:candy.id,index:0,stars:5}),/没有可评分/);
+});
+
+test("leaderboards use absolute scales, distinct providers, missing evidence and the requested model",()=>{
+  const row = {state:"correct",totalMs:10000,usage:{totalTokens:1000}};
+  const candy = rankingEntries({kind:"candy",targets:[
+    {...row,model,account:"one"},{...row,model,account:"two",state:"incorrect"},
+    {...row,model:"beta/demo"},{...row,model:"gamma/demo",state:"error"},
+    {model:"delta/demo",state:"correct",totalMs:10000},{model:"other/model"},
+  ]});
+  const board = buildRanking("candy",[candy]);
+  assert.deepEqual(board.current.map(r=>[r.model,r.score]),[
+    ["delta/demo",88.9],["beta/demo",85],[model,50],["gamma/demo",0],["other/model",null],
+  ]);
+  assert.equal(board.history.length,4);
+  assert.equal(board.current[2].quality,50);
+  const audit = rankingEntries({kind:"audit",targets:[{model,summary:{overallScore:80},checks:[
+    {id:"latency",evidence:"15 ms 首字节 · 5000 ms 完成"},{id:"usage",evidence:"400 输入 · 100 输出 · 5 推理"},
+  ]}]});
+  assert.equal(audit.targets[0].score,71);
+  const fp = {model,used:3,state:"scored",totalMs:60000,usage:{totalTokens:6000},
+    candidates:[{name:"different",probability:0.9},{model:"demo",name:"alias",probability:0.1}]};
+  const fingerprint = rankingEntries({kind:"fingerprint",targets:[fp,{...fp,state:"partial",used:2},{...fp,state:"not_model"}]});
+  assert.deepEqual(fingerprint.targets.map(t=>Math.round(t.score)),[67,60,0]);
 });
 
 test("fingerprint color requires three valid samples and an unambiguous in-library candidate",()=>{

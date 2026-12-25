@@ -15,7 +15,6 @@ import { normalizeMeasurements, createMeasurement, appendMeasurement, measuremen
 import { normalizeTestRounds, runRepeatedTests } from "./experiment-runner.js";
 import { buildComparePrompt, buildConversationMessages } from "./cache-probe.js";
 import { AUDIT_CHECKS, AUDIT_CONFIDENCE_LABELS, AUDIT_STATUS_LABELS, AUDIT_LEVEL_LABELS, AUDIT_VERIFICATION_LABELS, auditAdvice, auditGrade, auditRisks, createAuditExport, createAuditReport, estimateAuditRequests, normalizeAuditReport, sanitizeAuditCheck } from "./audit-view.js";
-import { normalizeAuditRanking, upsertAuditRanking } from "./audit-ranking.js";
 import { extractSvgOutput, renderSvgImage } from "./svg-output.js";
 import { modelFamilyIconFor, providerIconFor } from "./provider-icon.js";
 
@@ -46,7 +45,7 @@ const ui = Object.fromEntries([
   "svgCompareToolbar", "svgCompareCount", "svgCompareButton", "svgCompareDialog", "svgComparePanels",
   "connection", "connectionText", "notification", "historyTip", "copyPrompt",
   "pricingParameters", "inputPrice", "cachedInputPrice", "outputPrice",
-  "modePelican", "modeCandy", "modeAudit", "compareView", "auditView", "auditConfig", "auditStart", "auditEstimate", "auditStatus", "auditProgress", "auditGrade", "auditScore", "auditCoverage", "auditLevel", "auditDescription", "auditIdentity", "auditRisks", "auditAdvice", "auditMeta", "auditExport", "auditChecks", "auditRanking",
+  "modePelican", "modeCandy", "modeAudit", "compareView", "auditView", "auditConfig", "auditStart", "auditEstimate", "auditStatus", "auditProgress", "auditGrade", "auditScore", "auditCoverage", "auditLevel", "auditDescription", "auditIdentity", "auditRisks", "auditAdvice", "auditMeta", "auditExport", "auditChecks",
 ].map((id) => [id, $(id)]));
 
 
@@ -56,8 +55,10 @@ import { animateDisclosure } from "../magpie/disclosure.js";
 import { gatewayReport, gatewayChecks, coverageNote } from "../magpie/audit.js";
 import { arrangeResult, renderTargetSource, targetInfo, updateResultFields, mountResultDetail } from "../magpie/result-view.js";
 import { keepWorkspacePosition } from "../magpie/workspace-scroll.js";
+import { createRankings } from "../magpie/ranking-view.js";
 import { createTasks, taskVerdict, taskSummary, taskExport, taskHistoryEntry } from "../magpie/prompts.js";
 const platform = await openWorkspace(KEYS);
+const rankings = createRankings({platform,node,icon,showToast});
 const localStorage = platform.local;
 const fetch = platform.request;
 const BENCHMARKS = createTasks(localStorage);
@@ -112,7 +113,6 @@ let historyPointer = "mouse";
 let auditRun = null;
 let auditNotice = "";
 let auditReport = normalizeAuditReport(storage.read(KEYS.lastAudit));
-let auditRankings = normalizeAuditRanking(storage.read(KEYS.auditRanking));
 
 function isTesting() {
   return Boolean(experiment || activeRuns.hasActive());
@@ -524,7 +524,7 @@ function createSvgCard(result) {
   const modelId = node("span", "mono", result.model);
   const nameRow = node("div", "svg-result-name-row");
   nameRow.append(name, buttonIcon("rotate-ccw", `重新绘制 ${result.name}`, event => { void runTest(result.id, null, event.currentTarget); }, "svg-result-retry icon-button"));
-  information.append(nameRow, modelId);
+  information.append(nameRow, rankings.drawingMeta(modelId));
   const providerIcon = node("span", "provider-icon");
   const selectForCompare = node("input");
   selectForCompare.type = "checkbox";
@@ -569,6 +569,7 @@ function updateSvgCard(result, provider) {
   renderSvgImage(card.preview, result.text, {
     label: `${result.name} 绘制的鹈鹕骑自行车`, loading: result.loading, emptyStatus: svgEmptyStatus(result, issue), onImageError: syncSvgCompareSelection,
   });
+  rankings.bindCard(card, result, configs.find(c => c.id === result.id));
   card.status.textContent = issue?.copyPrompt ? issue.hint : result.notice || result.error || "";
   card.copy.hidden = !issue?.copyPrompt;
   card.note.hidden = !card.status.textContent;
@@ -887,10 +888,11 @@ async function runTest(targetId = null, session = null, retry) {
     const response = await fetch("/api/compare", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/x-ndjson" },
-      body: JSON.stringify({ benchmark: BENCHMARK.id, prompt: BENCHMARK.prompt, configs: runConfigs }),
+      body: JSON.stringify({ benchmark: BENCHMARK.id, prompt: BENCHMARK.prompt, configs: runConfigs, retry: targetId ? true : undefined }),
       signal: controller.signal,
     });
     await readComparisonStream(response, (event) => {
+      if (event.type === "start") platform.refreshRankings();
       const incoming = event.result;
       if (!incoming || !ids.has(incoming.id) || !activeRuns.acceptsResult(run, incoming.id)) return;
       const result = results.find((item) => item.id === incoming.id);
@@ -905,6 +907,7 @@ async function runTest(targetId = null, session = null, retry) {
       } else if (event.type === "result") {
         result.loading = false;
         result.text = String(incoming.text || "");
+        if (BENCHMARK === SVG_BENCHMARK && event.runId) result.measurementId = event.runId + ":" + runConfigs.findIndex(c => c.id === result.id);
         result.reasoningText = String(incoming.reasoningText || incoming.thinking || "");
         result.model = String(incoming.model || result.model);
         result.usage = incoming.usage && typeof incoming.usage === "object" ? incoming.usage : {};
@@ -1417,23 +1420,6 @@ function paintAudit(freshId) {
   updateAuditControls();
 }
 
-function renderAuditRanking() {
-  if (!auditRankings.length) {
-    ui.auditRanking.replaceChildren(node("li", "ranking-empty", "完成一次有效体检后，这里会列出本机的历史最高分（最多 8 条）。"));
-    return;
-  }
-  ui.auditRanking.replaceChildren(...auditRankings.map((entry, index) => {
-    const row = node("li", "ranking-row");
-    row.append(
-      node("span", "ranking-rank", String(index + 1).padStart(2, "0")),
-      node("span", "ranking-host", entry.baseUrl),
-      node("span", "ranking-model", entry.model),
-      node("span", "ranking-score", String(Math.round(entry.score))),
-      node("span", "ranking-time", formatHistoryTime(entry.completedAt)),
-    );
-    return row;
-  }));
-}
 
 async function startAudit() {
   if (auditRun) { stopAudit(); return; }
@@ -1456,6 +1442,7 @@ async function startAudit() {
       signal: run.controller.signal,
     });
     await readComparisonStream(response, (event) => {
+      if (event.type === "start") platform.refreshRankings();
       if (auditRun !== run) return;
       if (event.type === "check") {
         const check = sanitizeAuditCheck(event.check, redact);
@@ -1467,10 +1454,6 @@ async function startAudit() {
         if (!report) throw new Error("体检报告格式无效");
         auditReport = report;
         if (!storage.set(KEYS.lastAudit, report)) showToast("浏览器无法保存体检报告，请检查存储空间");
-        if (report.summary.level !== "incomplete") {
-          auditRankings = upsertAuditRanking(auditRankings, { baseUrl: report.target.host, model: snap.id.startsWith("acct-") ? report.target.model + " #" + snap.id.slice(-6) : report.target.model, score: report.summary.overallScore, completedAt: report.completedAt });
-          storage.set(KEYS.auditRanking, auditRankings);
-        }
         showToast(report.summary.level === "incomplete" ? "体检未完成：连接失败" : `体检完成 · ${auditGrade(report.summary)} · ${report.summary.overallScore} 分`);
       }
     }, { isActive: () => auditRun === run, signal: run.controller.signal });
@@ -1483,7 +1466,6 @@ async function startAudit() {
     platform.refreshTimeline();
     if (auditRun === run) auditRun = null;
     renderAudit();
-    renderAuditRanking();
   }
 }
 
@@ -1670,7 +1652,6 @@ renderBenchmark();
 renderModels();
 renderResults();
 renderAudit();
-renderAuditRanking();
 setMode(location.hash === "#audit" ? "audit" : "compare", { updateHash: false });
 
 async function refreshModels() {
@@ -1691,7 +1672,7 @@ async function refreshModels() {
 }
 const updateDetail = mountResultDetail({ui,node,icon,platform,renderProviderIcon,formatCount,formatMoney,verdictBadge});
 const {openDrawing,updateDrawing,rememberDeselection,settings} = mount({
-  ui, icon, node, platform, configs: () => configs, showToast, refresh: refreshModels,
+  ui, icon, node, platform, rankings, configs: () => configs, showToast, refresh: refreshModels,
   openDialog, renderProviderIcon, copyText, toggleSelection, rowForModel,
   editor: {
     current: () => BENCHMARK,

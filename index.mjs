@@ -5,7 +5,7 @@ import { join as join6 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // magpie/service.mjs
-import { createHash as createHash3, randomUUID as randomUUID2 } from "node:crypto";
+import { createHash as createHash4, randomUUID as randomUUID2 } from "node:crypto";
 import { mkdir as mkdir3, readFile as readFile5, rename as rename3, writeFile as writeFile3 } from "node:fs/promises";
 import { join as join5 } from "node:path";
 
@@ -1044,13 +1044,13 @@ async function runAudit(rawInput, emit = (_event) => {
     hasMatchingModel,
     fingerprint2.object === expectedObject
   ];
-  const fingerprintQuality = fingerprintSignals.filter(Boolean).length / fingerprintSignals.length;
+  const fingerprintQuality2 = fingerprintSignals.filter(Boolean).length / fingerprintSignals.length;
   push(
     makeCheck({
       id: "fingerprint",
       title: "\u54CD\u5E94\u7ED3\u6784",
       description: gemini ? "\u6838\u5BF9 Gemini candidates \u7ED3\u6784\u3001responseId \u548C modelVersion\u3002" : "\u6838\u5BF9 wire API\u3001ID \u524D\u7F00\u3001object \u548C\u8FD4\u56DE\u6A21\u578B\u5B57\u6BB5\u3002",
-      status: fingerprintQuality === 1 ? "pass" : "warn",
+      status: fingerprintQuality2 === 1 ? "pass" : "warn",
       evidence: `${fingerprint2.id || "\u65E0 ID"} \xB7 ${fingerprint2.model || "\u65E0 model \u5B57\u6BB5"}`,
       details: [
         `\u89E3\u6790\u4E3A ${fingerprint2.wire}`,
@@ -1060,8 +1060,8 @@ async function runAudit(rawInput, emit = (_event) => {
         "\u8FD9\u4E9B\u5B57\u6BB5\u5747\u53EF\u7531\u4EE3\u7406\u751F\u6210\u6216\u6539\u5199\uFF0C\u4E0D\u80FD\u9A8C\u8BC1\u6A21\u578B\u6765\u6E90\u3002"
       ],
       confidence: "medium",
-      quality: fingerprintQuality,
-      scoreReason: fingerprintQuality === 1 ? null : `${gemini ? "responseId" : "ID \u524D\u7F00"}${hasExpectedId ? "\u7B26\u5408" : "\u7F3A\u5931\u6216\u4E0D\u7B26\u5408"}\uFF1Bmodel \u5B57\u6BB5${hasMatchingModel ? "\u5339\u914D" : "\u7F3A\u5931\u6216\u4E0D\u5339\u914D"}\uFF1B\u54CD\u5E94\u7ED3\u6784${fingerprint2.object === expectedObject ? "\u7B26\u5408" : "\u4E0D\u7B26\u5408"}`,
+      quality: fingerprintQuality2,
+      scoreReason: fingerprintQuality2 === 1 ? null : `${gemini ? "responseId" : "ID \u524D\u7F00"}${hasExpectedId ? "\u7B26\u5408" : "\u7F3A\u5931\u6216\u4E0D\u7B26\u5408"}\uFF1Bmodel \u5B57\u6BB5${hasMatchingModel ? "\u5339\u914D" : "\u7F3A\u5931\u6216\u4E0D\u5339\u914D"}\uFF1B\u54CD\u5E94\u7ED3\u6784${fingerprint2.object === expectedObject ? "\u7B26\u5408" : "\u4E0D\u7B26\u5408"}`,
       verification: "metadata",
       identity: "unverified"
     })
@@ -1663,6 +1663,14 @@ function judgeResult(result, prompt = BENCHMARK.prompt) {
   if (answer === BENCHMARK.answer) return { state: "correct", label: "\u6B63\u786E", answer };
   if (answer !== null) return { state: "incorrect", label: "\u9519\u8BEF", answer };
   return { state: "unscored", label: "\u9700\u6838\u5BF9" };
+}
+function resultTokenCount(usage = {}) {
+  const total = usage.total_tokens ?? usage.totalTokens;
+  if (Number.isFinite(total) && total >= 0) return total;
+  const input = usage.input_tokens ?? usage.prompt_tokens ?? usage.inputTokens;
+  const output = usage.output_tokens ?? usage.completion_tokens ?? usage.outputTokens;
+  if (Number.isFinite(input) && Number.isFinite(output) && input >= 0 && output >= 0) return input + output;
+  return null;
 }
 
 // src/compare.mjs
@@ -4127,7 +4135,13 @@ async function sample(config, challenge, request, signal, progress) {
     const data = response.json;
     if (!response.streamed && (data?.error || ["failed", "incomplete"].includes(data?.status) || data?.choices?.[0]?.finish_reason === "length" || data?.stop_reason === "max_tokens")) return { error: "\u8F93\u51FA\u672A\u5B8C\u6210", wire };
     const result = response.streamed ? stream.finish() : parseProviderResponse(data, wire);
-    return { wire, text: result.text || "", count: parseNumbers2(result.text).length, ms: response.totalMs };
+    return {
+      wire,
+      text: result.text || "",
+      count: parseNumbers2(result.text).length,
+      ms: response.totalMs,
+      tokens: resultTokenCount(result.usage || {})
+    };
   }
 }
 async function evaluate(config, challenges, detector, request, emit, signal) {
@@ -4150,7 +4164,7 @@ async function evaluate(config, challenges, detector, request, emit, signal) {
     const error = result2.error || (count2 < Math.ceil(expected * 0.55) ? "\u6709\u6548\u6570\u5B57\u4E0D\u8DB3" : "");
     report(count2, error ? "failed" : "done");
     return {
-      stats: { expected, count: count2, error, wire: result2.wire, ms: result2.ms },
+      stats: { expected, count: count2, error, wire: result2.wire, ms: result2.ms, tokens: result2.tokens },
       output: error ? null : { text: result2.text, expected_count: expected }
     };
   }));
@@ -4656,6 +4670,179 @@ function normalizeAuditRanking(value, limit = MAX_AUDIT_RANKINGS) {
   })).sort((left, right) => right.score - left.score || Date.parse(right.completedAt) - Date.parse(left.completedAt)).slice(0, limit);
 }
 
+// magpie/ranking.mjs
+import { createHash as createHash3 } from "node:crypto";
+
+// magpie/audit.js
+var scope = "\u672C\u673A Key \u7528\u4E8E\u6807\u8BB0\u8C03\u7528\u65B9\uFF0C\u4F9B\u5E94\u5546\u9274\u6743\u7531 Magpie \u7BA1\u7406\u3002";
+function localCheck(check) {
+  if (check.id !== "auth-boundary") return check;
+  const http = /^HTTP \d{3}/.exec(check.evidence)?.[0];
+  return {
+    ...check,
+    title: "\u672C\u673A\u7F51\u5173\u9274\u6743",
+    description: scope,
+    weight: 0,
+    risk: 0,
+    status: check.status === "skip" ? "skip" : "info",
+    quality: null,
+    scoreReason: null,
+    evidence: http ? http + " \xB7 \u4EC5\u53CD\u6620\u672C\u673A\u7F51\u5173\u884C\u4E3A\uFF0C\u4E0D\u53C2\u4E0E\u8BC4\u5206" : check.evidence,
+    details: [scope],
+    verification: check.status === "skip" ? "not-run" : "negative-test"
+  };
+}
+function gatewayReport(report) {
+  if (!report?.checks?.some((c) => c.id === "auth-boundary" && c.weight > 0)) return report;
+  const checks = report.checks.map(localCheck);
+  const summary2 = computeSummary(checks);
+  if (summary2.totalScoreWeight > 0) {
+    summary2.overallScore = computeSummary(checks.map((c) => ({
+      ...c,
+      weight: c.weight * 100 / summary2.totalScoreWeight
+    }))).overallScore;
+  }
+  return { ...report, summary: summary2, checks };
+}
+function gatewayEvent(event) {
+  if (event.type === "check") return { ...event, check: localCheck(event.check) };
+  if (event.type === "complete") return gatewayReport(event);
+  return event;
+}
+var gatewayChecks = AUDIT_CHECKS.map((item) => item.id === "auth-boundary" ? { ...item, title: "\u672C\u673A\u7F51\u5173\u9274\u6743", weight: 0, description: scope } : item);
+
+// magpie/fingerprint-match.js
+function requestedCandidate(model, candidates = []) {
+  const name = model?.split("/").at(-1).trim().toLowerCase();
+  if (!name) return;
+  return candidates.find((entry) => [entry.model, entry.name].some((value) => value?.toLowerCase() === name));
+}
+
+// magpie/ranking.mjs
+var rankingKinds = ["pelican", "candy", "audit", "fingerprint"];
+var benchmarks = {
+  candy: { ms: 1e4, tokens: 1e3 },
+  audit: { ms: 5e3, tokens: 500 },
+  fingerprint: { ms: 6e4, tokens: 6e3 }
+};
+function canRateDrawing(item) {
+  return item.state === "unscored" && Boolean(extractSvgOutput(item.text || item.answer));
+}
+function fingerprintQuality(item) {
+  if (item.state === "unscorable" || item.state === "not_model") return { quality: 0, weight: 70 };
+  if (!["scored", "partial"].includes(item.state) || !Number.isInteger(item.used)) return null;
+  const valid = Math.min(3, Math.max(0, item.used)) / 3;
+  const candidate = requestedCandidate(item.model, item.candidates);
+  if (item.state === "scored" && Number.isFinite(candidate?.probability)) {
+    return { quality: (50 * valid + 20 * candidate.probability) / 70, weight: 70 };
+  }
+  return { quality: valid, weight: 50 };
+}
+function qualityOf(run, item) {
+  if (run.kind === "fingerprint") return fingerprintQuality(item);
+  if (run.kind === "audit") {
+    const summary2 = gatewayReport(item).summary;
+    if (!Number.isFinite(summary2?.overallScore) || summary2.level === "incomplete") return null;
+    return { quality: summary2.overallScore / 100, weight: 70 };
+  }
+  if (run.prompt || run.conversation || !["correct", "incorrect", "error", "empty"].includes(item.state)) return null;
+  return { quality: item.state === "correct" ? 1 : 0, weight: 70 };
+}
+function auditBaseline(item) {
+  const evidence = (id) => item.checks?.find((check) => check.id === id)?.evidence;
+  const latency = /\b(\d+) ms 完成$/.exec(evidence("latency"));
+  const usage = /^(\d+) 输入 · (\d+) 输出(?: ·|$)/.exec(evidence("usage"));
+  return {
+    ms: item.totalMs ?? (latency ? Number(latency[1]) : null),
+    tokens: resultTokenCount(item.usage || {}) ?? (usage ? Number(usage[1]) + Number(usage[2]) : null)
+  };
+}
+function evaluate2(run, item) {
+  if (!item.state && !item.summary) return { label: run.pending ? "\u6D4B\u8BD5\u4E2D" : "\u672A\u5B8C\u6210" };
+  if (run.kind === "pelican") {
+    if (!canRateDrawing(item)) return { label: "\u672A\u5B8C\u6210" };
+    return Number.isInteger(item.stars) && item.stars >= 1 && item.stars <= 5 ? { score: item.stars } : { label: "\u5F85\u8BC4\u5206" };
+  }
+  const measured = qualityOf(run, item);
+  if (!measured) return { label: item.state === "unscored" || run.prompt ? "\u5F85\u6838\u5BF9" : "\u672A\u5B8C\u6210" };
+  const { quality, weight } = measured;
+  const scale = benchmarks[run.kind];
+  const { ms, tokens } = run.kind === "audit" ? auditBaseline(item) : { ms: item.totalMs, tokens: resultTokenCount(item.usage || {}) };
+  let points = quality * weight;
+  let possible = weight;
+  if (Number.isFinite(ms) && ms >= 0) {
+    possible += 20;
+    points += 20 * scale.ms / (scale.ms + ms);
+  }
+  if (Number.isSafeInteger(tokens) && tokens > 0) {
+    possible += 10;
+    points += 10 * scale.tokens / (scale.tokens + tokens);
+  }
+  const failed = ["empty", "error", "unscorable", "not_model"].includes(item.state);
+  return { score: failed ? 0 : 100 * points / possible, quality: quality * 100, ms, tokens: tokens || null };
+}
+function rankingEntries(run) {
+  return {
+    retry: run.retry === true,
+    prompt: run.prompt && createHash3("sha256").update(run.prompt).digest("hex"),
+    targets: run.targets.map((item, index) => ({
+      model: item.model,
+      account: item.account,
+      id: run.id,
+      index,
+      ...evaluate2(run, item)
+    }))
+  };
+}
+function buildRanking(kind, runs) {
+  const current = /* @__PURE__ */ new Map();
+  for (const run of runs) {
+    if (run.prompt !== runs[0].prompt) break;
+    for (const item of run.targets) {
+      const key = JSON.stringify([item.model, item.account]);
+      if (!current.has(key)) current.set(key, item);
+    }
+    if (!run.retry) break;
+  }
+  const targets = [...current.values()];
+  const drawings = kind === "pelican" ? targets.filter((t) => t.score || t.label === "\u5F85\u8BC4\u5206").map(({ id, index, model, account, score: score2 }) => ({ id, index, model, account, stars: score2 || 0 })) : void 0;
+  return {
+    current: summarizeRanking(targets, false),
+    history: summarizeRanking(runs.flatMap((run) => run.targets), true),
+    drawings,
+    benchmark: benchmarks[kind]
+  };
+}
+function average(items2, key) {
+  const values = items2.map((item) => item[key]).filter(Number.isFinite);
+  if (!values.length) return null;
+  return values.reduce((sum, n) => sum + n, 0) / values.length;
+}
+function summarizeRanking(entries, historical) {
+  const groups = /* @__PURE__ */ new Map();
+  for (const entry of entries) {
+    if (historical && !Number.isFinite(entry.score)) continue;
+    if (!groups.has(entry.model)) groups.set(entry.model, []);
+    groups.get(entry.model).push(entry);
+  }
+  const rows = [];
+  for (const [model, items2] of groups) {
+    const rated = items2.filter((item) => Number.isFinite(item.score));
+    const score2 = average(rated, "score");
+    rows.push({
+      model,
+      count: rated.length,
+      total: items2.length,
+      score: score2 == null ? null : Math.round(score2 * 10) / 10,
+      quality: average(rated, "quality"),
+      ms: average(rated, "ms"),
+      tokens: average(rated, "tokens"),
+      label: items2.find((item) => item.label === "\u5F85\u8BC4\u5206")?.label || items2[0].label
+    });
+  }
+  return rows.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.count - a.count || a.model.localeCompare(b.model));
+}
+
 // magpie/timeline.mjs
 var pageSize = 16;
 var validId = /^\d{13}-[a-f0-9-]{36}(?:-(candy|pelican|audit|fingerprint))?$/;
@@ -4680,14 +4867,17 @@ function comparison(result, task, conversation) {
   };
 }
 function fingerprint(result) {
-  const candidates = (result.candidates || []).map(({ name, probability }) => ({ name, probability }));
+  const candidates = (result.candidates || []).map(({ name, model, probability }) => ({ name, model, probability }));
   const samples = (result.samples || []).map(({ expected, count: count2, error, ms }) => ({ expected, count: count2, error, ms }));
+  const counts = result.samples?.map((sample2) => sample2.tokens);
+  const usage = counts?.length === 3 && counts.every((n) => Number.isSafeInteger(n) && n > 0) ? { totalTokens: counts.reduce((sum, n) => sum + n, 0) } : void 0;
   return {
     state: result.decision,
     totalMs: result.elapsed,
     used: result.used,
     candidates,
     samples,
+    usage,
     completeRanking: result.completeRanking === true,
     bankDate: result.bankDate
   };
@@ -4818,8 +5008,10 @@ function capture(run, configs) {
 }
 function createTimeline(stateDir, readState) {
   const dir = join4(stateDir, "timeline");
-  const active = /* @__PURE__ */ new Set();
+  const active = /* @__PURE__ */ new Map();
   const cache = /* @__PURE__ */ new Map();
+  const scores = /* @__PURE__ */ new Map();
+  const writes = /* @__PURE__ */ new Map();
   let preparing, warning = "";
   const path = (id) => join4(dir, id + ".json");
   const makeId = (at, kind) => String(at).padStart(13, "0") + "-" + randomUUID() + "-" + kind;
@@ -4855,17 +5047,17 @@ function createTimeline(stateDir, readState) {
   async function detail(id) {
     if (!validId.test(id) || active.has(id)) throw new Error("\u6D4B\u8BD5\u8BB0\u5F55\u4E0D\u53EF\u7528");
     const run = JSON.parse(await readFile4(path(id), "utf8"));
-    if (run.id !== id || !Number.isFinite(run.at) || !["candy", "pelican", "audit", "fingerprint"].includes(run.kind) || !Array.isArray(run.targets) || !run.targets.length || run.targets.some((t) => !t?.model)) throw new Error("\u6D4B\u8BD5\u8BB0\u5F55\u683C\u5F0F\u65E0\u6548");
+    if (run.id !== id || !Number.isFinite(run.at) || !rankingKinds.includes(run.kind) || !Array.isArray(run.targets) || !run.targets.length || run.targets.some((t) => typeof t?.model !== "string" || !t.model)) throw new Error("\u6D4B\u8BD5\u8BB0\u5F55\u683C\u5F0F\u65E0\u6548");
     return run;
   }
   const legacyKinds = /* @__PURE__ */ new Map();
-  async function list(before, kind) {
+  async function runIds(kind, includeActive = false) {
     await prepare();
     const ids = [];
     for (const file of await readdir(dir)) {
       if (!file.endsWith(".json")) continue;
       const id = file.slice(0, -5), match = validId.exec(id);
-      if (!match || active.has(id)) continue;
+      if (!match || !includeActive && active.has(id)) continue;
       if (kind && !match[1] && !legacyKinds.has(id)) {
         try {
           legacyKinds.set(id, (await detail(id)).kind);
@@ -4876,7 +5068,10 @@ function createTimeline(stateDir, readState) {
       }
       if (!kind || kind === (match[1] || legacyKinds.get(id))) ids.push(id);
     }
-    ids.sort().reverse();
+    return ids.sort().reverse();
+  }
+  async function list(before, kind) {
+    const ids = await runIds(kind);
     const page = before ? ids.filter((id) => id < before) : ids;
     const items2 = [];
     for (const id of page.slice(0, pageSize)) {
@@ -4890,6 +5085,62 @@ function createTimeline(stateDir, readState) {
       }
     }
     return { items: items2, count: ids.length, more: page.length > pageSize, pending: active.size > 0, warning };
+  }
+  async function ranking(kind) {
+    if (!rankingKinds.includes(kind)) throw new Error("\u8BF7\u9009\u62E9\u6D4B\u8BD5\u7C7B\u578B");
+    const runs = [];
+    let skipped = 0;
+    for (const id of await runIds(kind, true)) {
+      const live = active.get(id);
+      if (live) {
+        runs.push(rankingEntries({ ...live, pending: true }));
+        continue;
+      }
+      if (!scores.has(id)) scores.set(id, detail(id).then(rankingEntries));
+      try {
+        runs.push(await scores.get(id));
+      } catch {
+        scores.delete(id);
+        skipped++;
+      }
+    }
+    return { ...buildRanking(kind, runs), skipped };
+  }
+  async function serialize(id, operation) {
+    const next = (writes.get(id) || Promise.resolve()).then(operation, operation);
+    writes.set(id, next);
+    try {
+      return await next;
+    } finally {
+      if (writes.get(id) === next) writes.delete(id);
+    }
+  }
+  async function replace(run) {
+    const file = path(run.id);
+    const temp = file + "." + randomUUID() + ".tmp";
+    await write(temp, run);
+    await rename2(temp, file);
+    cache.delete(run.id);
+    scores.delete(run.id);
+  }
+  async function rateDrawing({ id, index, stars }) {
+    if (typeof id !== "string" || !validId.test(id) || !Number.isInteger(index) || index < 0 || !Number.isInteger(stars) || stars < 0 || stars > 5) throw new Error("\u7ED8\u56FE\u8BC4\u5206\u65E0\u6548");
+    return serialize(id, async () => {
+      const live = active.get(id);
+      const run = live || await detail(id);
+      const item = run.targets[index];
+      if (run.kind !== "pelican" || !item || !canRateDrawing(item)) throw new Error("\u6CA1\u6709\u53EF\u8BC4\u5206\u7684\u7ED8\u56FE");
+      const previous = item.stars;
+      if (stars) item.stars = stars;
+      else delete item.stars;
+      try {
+        await replace(live ? { ...run, interrupted: true } : run);
+      } catch (error) {
+        item.stars = previous;
+        throw error;
+      }
+      return { stars };
+    });
   }
   async function begin(kind, configs, body, routes) {
     const at = Date.now();
@@ -4906,7 +5157,8 @@ function createTimeline(stateDir, readState) {
       run.cacheProbe = body.cacheProbe === true;
       run.conversation = body.conversation === true;
     }
-    active.add(run.id);
+    if (body.retry === true && configs.length === 1 && kind !== "audit") run.retry = true;
+    active.set(run.id, run);
     const file = path(run.id);
     try {
       await prepare();
@@ -4917,62 +5169,28 @@ function createTimeline(stateDir, readState) {
       return null;
     }
     return {
+      id: run.id,
       capture: capture(run, configs),
+      baseline(totalMs, usage) {
+        Object.assign(run.targets[0], { totalMs, usage: readUsage(usage) });
+      },
       async finish(stopped, error) {
-        try {
-          if (stopped) run.stopped = true;
-          else if (error) run.error = redact(error.message).slice(0, 400);
-          const temp = file + ".tmp";
-          await write(temp, run);
-          await rename2(temp, file);
-        } catch {
-          warning = "\u672A\u80FD\u4FDD\u5B58\u672C\u6B21\u6D4B\u8BD5\u8BE6\u60C5\uFF0C\u8BF7\u68C0\u67E5\u672C\u673A\u5B58\u50A8\u7A7A\u95F4\u548C\u6743\u9650\u3002";
-        } finally {
-          active.delete(run.id);
-        }
+        await serialize(run.id, async () => {
+          try {
+            if (stopped) run.stopped = true;
+            else if (error) run.error = redact(error.message).slice(0, 400);
+            await replace(run);
+          } catch {
+            warning = "\u672A\u80FD\u4FDD\u5B58\u672C\u6B21\u6D4B\u8BD5\u8BE6\u60C5\uFF0C\u8BF7\u68C0\u67E5\u672C\u673A\u5B58\u50A8\u7A7A\u95F4\u548C\u6743\u9650\u3002";
+          } finally {
+            active.delete(run.id);
+          }
+        });
       }
     };
   }
-  return { importPrevious, begin, list, detail };
+  return { importPrevious, begin, list, detail, ranking, rateDrawing };
 }
-
-// magpie/audit.js
-var scope = "\u672C\u673A Key \u7528\u4E8E\u6807\u8BB0\u8C03\u7528\u65B9\uFF0C\u4F9B\u5E94\u5546\u9274\u6743\u7531 Magpie \u7BA1\u7406\u3002";
-function localCheck(check) {
-  if (check.id !== "auth-boundary") return check;
-  const http = /^HTTP \d{3}/.exec(check.evidence)?.[0];
-  return {
-    ...check,
-    title: "\u672C\u673A\u7F51\u5173\u9274\u6743",
-    description: scope,
-    weight: 0,
-    risk: 0,
-    status: check.status === "skip" ? "skip" : "info",
-    quality: null,
-    scoreReason: null,
-    evidence: http ? http + " \xB7 \u4EC5\u53CD\u6620\u672C\u673A\u7F51\u5173\u884C\u4E3A\uFF0C\u4E0D\u53C2\u4E0E\u8BC4\u5206" : check.evidence,
-    details: [scope],
-    verification: check.status === "skip" ? "not-run" : "negative-test"
-  };
-}
-function gatewayReport(report) {
-  if (!report?.checks?.some((c) => c.id === "auth-boundary" && c.weight > 0)) return report;
-  const checks = report.checks.map(localCheck);
-  const summary2 = computeSummary(checks);
-  if (summary2.totalScoreWeight > 0) {
-    summary2.overallScore = computeSummary(checks.map((c) => ({
-      ...c,
-      weight: c.weight * 100 / summary2.totalScoreWeight
-    }))).overallScore;
-  }
-  return { ...report, summary: summary2, checks };
-}
-function gatewayEvent(event) {
-  if (event.type === "check") return { ...event, check: localCheck(event.check) };
-  if (event.type === "complete") return gatewayReport(event);
-  return event;
-}
-var gatewayChecks = AUDIT_CHECKS.map((item) => item.id === "auth-boundary" ? { ...item, title: "\u672C\u673A\u7F51\u5173\u9274\u6743", weight: 0, description: scope } : item);
 
 // magpie/service.mjs
 var MAX_STATE = 12 * 1024 * 1024;
@@ -4981,7 +5199,7 @@ var encoder = new TextEncoder();
 function pageHandoff(stateDir) {
   const file = join5(stateDir, ".page-handoff");
   const lifetime = 12 * 60 * 60 * 1e3;
-  const digest = (value) => createHash3("sha256").update(value).digest("hex");
+  const digest = (value) => createHash4("sha256").update(value).digest("hex");
   let active, writtenAt = 0, pending;
   return {
     async remember(ticket) {
@@ -5069,6 +5287,7 @@ function streamEvents(run, input, requester, signal, history) {
       const emit = (event) => {
         if (combined.aborted) return;
         history?.capture(event);
+        if (event.type === "result" && history) event.runId = history.id;
         sink.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
       };
       combined.addEventListener("abort", stop, { once: true });
@@ -5151,6 +5370,7 @@ function createService({ port: port2, uiDir, stateDir, downloads, requester, mar
         const { date, count: count2 } = await referenceInfo();
         return reply({ date, count: count2 });
       }
+      if (request.method === "GET" && path === "/api/ranking") return reply(await timeline.ranking(url.searchParams.get("kind")));
       if (request.method === "GET" && path === "/api/timeline") {
         const id = url.searchParams.get("id");
         return reply(id ? await timeline.detail(id) : await timeline.list(url.searchParams.get("before"), url.searchParams.get("kind")));
@@ -5175,6 +5395,7 @@ function createService({ port: port2, uiDir, stateDir, downloads, requester, mar
         return reply({ error: "\u8BF7\u6C42\u5185\u5BB9\u8FC7\u5927" }, 413);
       }
       const body = JSON.parse(raw);
+      if (path === "/api/drawing-rating") return reply(await timeline.rateDrawing(body));
       if (path === "/api/state") {
         if (ticket !== session && !handoff.accepts(ticket)) return reply({ error: "\u9875\u9762\u5DF2\u7531\u65B0\u4F1A\u8BDD\u63A5\u7BA1" }, 403);
         const text3 = serializedState(body);
@@ -5214,9 +5435,20 @@ function createService({ port: port2, uiDir, stateDir, downloads, requester, mar
       let input = audit ? configs[0] : { ...body, configs };
       const validated = audit ? [{ ...validateAuditConfig(input), id: input.id }] : validateCompareInput(fingerprint2 ? { prompt: BENCHMARKS[0].prompt, configs } : input).configs;
       if (fingerprint2) input = { configs: validated };
-      const run = audit ? (input2, emit, request2, signal) => runAudit(input2, (event) => emit(gatewayEvent(event)), request2, signal) : fingerprint2 ? runFingerprint : runComparison;
       const kind = audit ? "audit" : fingerprint2 ? "fingerprint" : task === SVG_BENCHMARK ? "pelican" : "candy";
       const history = await timeline.begin(kind, validated, body, routes);
+      const run = audit ? (input2, emit, request2, signal) => {
+        let measured = false;
+        return runAudit(input2, (event) => emit(gatewayEvent(event)), async (url2, options) => {
+          const response = await request2(url2, options);
+          if (!measured && response.ok && response.json && options.method === "POST") {
+            const normalize = input2.wire === "anthropic" ? normalizeAnthropicUsage : normalizeUsage;
+            history?.baseline(response.totalMs, normalize(response.json.usage));
+            measured = true;
+          }
+          return response;
+        }, signal);
+      } : fingerprint2 ? runFingerprint : runComparison;
       const requestTarget = taskRequester(scopedRequester(requester, routes), task, body.prompt);
       return new Response(streamEvents(run, input, requestTarget, request.signal, history), {
         headers: { ...cors, "content-type": "application/x-ndjson; charset=utf-8" }

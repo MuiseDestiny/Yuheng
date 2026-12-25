@@ -58,7 +58,7 @@ function outcome(run, item) {
   return target.label || HISTORY_LABELS[target.state] || "未完成";
 }
 
-export function mountTimeline(workspace, { platform, node, icon, drawingPreview }) {
+export function mountTimeline(workspace, { platform, node, icon, drawingPreview, rankings }) {
   const panel = node("section","timeline");
   panel.setAttribute("aria-label","测试时间线");
   const title = node("header","tl-header");
@@ -84,7 +84,7 @@ export function mountTimeline(workspace, { platform, node, icon, drawingPreview 
     animateDisclosure(section);
     return section;
   }
-  function renderTarget(run, item) {
+  function renderTarget(run, item, index) {
     const block = node("article","tl-target");
     const head = node("div","tl-target-head");
     const status = outcome(run,item);
@@ -111,7 +111,11 @@ export function mountTimeline(workspace, { platform, node, icon, drawingPreview 
     if (run.kind === "pelican") {
       const text = item.text || extractSvgOutput(item.answer);
       if (text) {
-        block.append(drawingPreview(text,identity(item),run.at,item),disclosure("查看源码",node("pre","",text)));
+        const preview = drawingPreview(text,identity(item),run.at,item);
+        if (!preview.disabled && item.state === "unscored") {
+          head.append(rankings.rating(run.id,index,item.stars,identity(item),preview.querySelector("img")));
+        }
+        block.append(preview,disclosure("查看源码",node("pre","",text)));
       } else {
         block.append(node("p","tl-note",run.compact ? "旧记录未保存完整 SVG，无法预览。" : "本次未收到绘图。"));
       }
@@ -194,7 +198,7 @@ export function mountTimeline(workspace, { platform, node, icon, drawingPreview 
       try {
         const detail = await platform.json("/api/timeline?id=" + run.id);
         if (!detail.compact) heading.querySelector(".tl-compact")?.remove();
-        body.replaceChildren(...detail.targets.map(item => renderTarget(detail,item)));
+        body.replaceChildren(...detail.targets.map((item,index) => renderTarget(detail,item,index)));
         if (detail.prompt) body.prepend(disclosure("本次提示词",node("pre","",detail.prompt)));
         if (detail.error) body.prepend(node("p","tl-error",detail.error));
       } catch {
@@ -229,6 +233,7 @@ export function mountTimeline(workspace, { platform, node, icon, drawingPreview 
     if (entries.some(entry => entry.isIntersecting) && !failed) void load(true);
   }, {root:workspace.closest(".workspace-scroll"),rootMargin:"200px"});
   async function load(older = false) {
+    if (!older) void rankings.load(kind);
     if (loading) { if (!older) refreshAgain = true; return; }
     loading = true;
     observer.disconnect();
@@ -273,5 +278,6 @@ export function mountTimeline(workspace, { platform, node, icon, drawingPreview 
     void load();
   });
   platform.refreshTimeline = () => void load();
+  platform.refreshRankings = () => void rankings.load(kind);
   platform.refreshTimeline();
 }

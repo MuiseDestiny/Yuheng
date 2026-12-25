@@ -224,7 +224,7 @@ function mountSelectionUndo({ sidebar, ui, node, icon, selectedIds, toggleSelect
 }
 
 // This module consumes the same DOM and actions as the web workbench.
-export function mount({ ui, icon, node, platform, configs, showToast, refresh, busy, selectedIds, activeAudit, editor, openDialog, renderProviderIcon, copyText, toggleSelection, rowForModel }) {
+export function mount({ ui, icon, node, platform, rankings, configs, showToast, refresh, busy, selectedIds, activeAudit, editor, openDialog, renderProviderIcon, copyText, toggleSelection, rowForModel }) {
   const find = selector => document.querySelector(selector);
   const top = find(".plugin-bar");
   const sidebar = find(".sidebar");
@@ -410,7 +410,8 @@ export function mount({ ui, icon, node, platform, configs, showToast, refresh, b
   ui.noResults.querySelector("p").textContent = "最多同时测试 8 个模型，在这里查看答案、耗时和用量。";
   ui.emptyAddModel.remove();
   const {drawingPreview,openDrawing,updateDrawing} = mountDrawingView({ui,node,icon,openDialog,platform,renderProviderIcon,copyText});
-  mountTimeline(workspace, { platform, node, icon, drawingPreview });
+  workspace.append(rankings.panel);
+  mountTimeline(workspace, { platform, node, icon, drawingPreview, rankings });
   update();
   document.body.classList.add("ready");
   document.getElementById("loading").remove();

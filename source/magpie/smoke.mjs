@@ -122,7 +122,11 @@ await page.route("**/*",async route => {
   if(url.origin!==base) { errors.push("Unexpected external request"); return route.abort(); }
   if (url.pathname === "/api/compare") {
     const data = r.postDataJSON();
-    assert.deepEqual(Object.keys(data).sort(),["benchmark","configs","prompt"]);
+    if ("retry" in data) {
+      assert.equal(data.retry,true);
+      assert.equal(data.configs.length,1);
+    }
+    assert.deepEqual(Object.keys(data).sort(),["benchmark","configs","prompt",...(data.retry ? ["retry"] : [])]);
     assert.equal(data.benchmark,await frame.locator("#modeCandy").isChecked() ? BENCHMARK.id : SVG_BENCHMARK.id);
     assert.equal(data.prompt,await frame.locator("#benchmarkPrompt").textContent());
   }
@@ -367,7 +371,7 @@ async function screenshot(name){
       if (batch.width || filter.left-sidebar.left>16) invalid.push("audit toolbar");
     } else if (!batch?.width || batch.left-sidebar.left>16 || batch.right>filter.left || Math.abs(batch.y-refresh.y)>1) invalid.push("batch");
     if (b.querySelector(".sidebar-footer, #modelCount, #modelsHeading") || scope.right>sidebar.right-4) invalid.push("model toolbar");
-    for (const row of b.querySelectorAll(".test-row,.fp-card,.result-metrics,.result-metrics > div,.fp-match,.fp-ranking li")) {
+    for (const row of b.querySelectorAll(".test-row,.fp-card,.result-metrics,.result-metrics > div,.fp-match,.fp-ranking li,.rank-body,.drawing-meta,.model-ranking")) {
       if (row.clientWidth && row.scrollWidth>row.clientWidth+1) invalid.push(row.className || row.tagName);
     }
     for (const heading of b.querySelectorAll(".svg-result-heading")) {
@@ -769,6 +773,10 @@ try {
   assert.equal(await $(".fp-card .fp-source img").getAttribute("src"),sourceLogoData);
   assert.equal(await $(".fp-card .result-paused").textContent(),"已停用");
   await $('.tl-run[data-kind="fingerprint"]').waitFor();
+  const leaderboard = $(".model-ranking");
+  assert.ok(await leaderboard.evaluate(el=>el.nextElementSibling.matches(".timeline")));
+  await leaderboard.getByText("平均 1,215 Tokens").waitFor();
+  assert.equal(await $(".fp-disclosure").getAttribute("data-tone"),"neutral");
   // Reproduce a scrollbar that takes up layout space even on overlay-scrollbar hosts.
   await $("html").evaluate(root=>{
     const style = document.createElement("style");
@@ -779,6 +787,10 @@ try {
   // Wait for the new gutter measurement and the resulting divider resize
   // before comparing layouts across the disclosure toggle.
   await $('.sidebar-divider[aria-valuenow="'+Math.round((847-12)*.27)+'"]').waitFor();
+  // At the compact height the new ranking pushes the timeline below the fold.
+  // Also verify the original no-scroll to scroll transition in a taller window.
+  assert.equal((await panelGeometry()).scrolling,true);
+  await page.setViewportSize({width:847,height:730});
   const collapsed = await panelGeometry();
   await screenshot("fingerprint");
   await $(".fp-match").press("Enter");
@@ -970,6 +982,9 @@ try {
   assert.equal(await $(".result-outcome .verdict[data-state=correct]").count(),2);
   assert.doesNotMatch(await $(".row-model-info small").first().textContent(),/\//);
   await screenshot("results");
+  await leaderboard.getByText("正确率 100%").nth(1).waitFor();
+  await leaderboard.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  await screenshot("ranking-candy");
   await divider.press("End");
   assert.equal(await sidebarWidth(),Number(await divider.getAttribute("aria-valuemax")));
   await screenshot("results-wide-sidebar");
@@ -1023,6 +1038,34 @@ try {
   assert.deepEqual(temperatures.slice(-2),[0.5,undefined]);
   const art = $('.tl-run[data-kind="pelican"]');
   await art.waitFor();
+  const stars = $("#svgResults .drawing-rating");
+  const firstStars = $("#svgResults .drawing-meta:has-text('alpha') .drawing-rating");
+  const secondStars = $("#svgResults .drawing-meta:has-text('beta') .drawing-rating");
+  const scores = leaderboard.locator(".rank-value strong");
+  const switchBoard = text=>leaderboard.getByRole("button",{name:text}).click();
+  assert.equal(await stars.locator("button").count(),10);
+  await firstStars.locator("button").nth(3).hover();
+  assert.equal(await firstStars.locator(".lit").count(),4);
+  await firstStars.locator("button").nth(3).click();
+  await leaderboard.getByText("4.0",{exact:true}).waitFor();
+  await firstStars.locator("button").nth(3).press("ArrowRight");
+  await leaderboard.getByText("5.0",{exact:true}).waitFor();
+  await secondStars.evaluate(group=>{
+    for (const index of [0,3,1,2]) group.children[index].click();
+  });
+  await leaderboard.getByText("3.0",{exact:true}).waitFor();
+  assert.deepEqual(await scores.allTextContents(),["5.0","3.0"]);
+  assert.deepEqual(await leaderboard.locator(".rank-provider").allTextContents(),["alpha","beta"]);
+  await switchBoard("历史总榜");
+  await leaderboard.locator('table[aria-label="历史总榜"]').waitFor();
+  assert.deepEqual(await scores.allTextContents(),["5.0","3.0"]);
+  await screenshot("ranking-art");
+  await switchBoard("本次参与");
+  await leaderboard.locator(".rank-info summary").press("Enter");
+  await waitForDisclosures();
+  await leaderboard.getByText(/每张图可评/).waitFor();
+  await leaderboard.locator(".rank-info summary").press("Space");
+  await waitForDisclosures();
   assert.equal(benchmarkCalls.length,8);
   assert.ok(await $("#resultOverview").isHidden());
   assert.equal(await $("#testRows .verdict[data-state=unscored]").count(),0);
@@ -1142,10 +1185,21 @@ try {
   await $(".workspace-scroll").evaluate(el=>el.scrollTo(0,0));
   await $("label[for=modePelican]").click();
   await $("#svgResults .svg-result-preview img").nth(1).waitFor();
+  // Old snapshots had random measurement IDs. Exact matching still restores
+  // per-account scores, including when two providers returned identical SVG.
+  await page.goto("about:blank");
+  const oldStateFile = join(dir,"state.json");
+  const oldState = JSON.parse(await readFile(oldStateFile,"utf8"));
+  const oldResults = JSON.parse(oldState["apicheck.compareResults.v1"]);
+  for (const result of oldResults.results) result.measurementId = crypto.randomUUID();
+  oldState["apicheck.compareResults.v1"] = JSON.stringify(oldResults);
+  await writeFile(oldStateFile,JSON.stringify(oldState));
   await page.goto("http://localhost:3456/?theme=dark");
   await $("body.ready").waitFor();
   assert.equal(await $("html").getAttribute("data-theme"),"dark");
   assert.ok(await $("#modePelican").isChecked());
+  await firstStars.locator('[aria-pressed="true"][aria-label="5 星"]').waitFor();
+  await secondStars.locator('[aria-pressed="true"][aria-label="3 星"]').waitFor();
   await page.setViewportSize({width:360,height:670});
   await screenshot("narrow");
   await $("label[for=modeAudit]").click();
@@ -1185,6 +1239,10 @@ try {
   assert.equal(await $(".model-checkbox input:checked").count(),2);
   await $("#svgResults .svg-result-preview img").nth(1).waitFor();
   await screenshot("restored");
+  await firstStars.locator('button[aria-pressed="true"][aria-label="5 星"]').waitFor();
+  await secondStars.locator('button[aria-pressed="true"][aria-label="3 星"]').waitFor();
+  await leaderboard.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  await screenshot("ranking-restored");
   const beforeUndoCalls=benchmarkCalls.length;
   await selectedView.click();
   await $("#modelsList .model-choice:visible input").first().uncheck();
@@ -1202,6 +1260,8 @@ try {
   await auditEntry.locator(".tl-summary").click();
   assert.equal(await runs.count(),1);
   await auditEntry.locator(".tl-check").nth(13).waitFor();
+  await leaderboard.getByText("未完成",{exact:true}).waitFor();
+  assert.equal(await $("#auditRanking").count(),0);
   assert.match(await auditEntry.locator(".tl-outcome").textContent(),/未完成/);
   await auditEntry.locator(".tl-summary").click();
   await $("label[for=modePelican]").click();
@@ -1209,6 +1269,15 @@ try {
   await art.locator(".tl-art img").nth(1).waitFor();
   assert.doesNotMatch(await art.innerText(),/需核对/);
   assert.equal(await art.locator(".tl-target-head span").count(),0);
+  const pastStars = art.locator(".drawing-rating").first();
+  assert.equal(await pastStars.getAttribute("data-rating"),await firstStars.getAttribute("data-rating"));
+  await pastStars.locator('button[aria-label="5 星"]').click();
+  await leaderboard.getByText("待评分").waitFor();
+  assert.equal(await firstStars.locator('[aria-pressed="true"]').count(),0);
+  await pastStars.locator('button[aria-label="2 星"]').click();
+  await leaderboard.getByText("2.0",{exact:true}).waitFor();
+  assert.deepEqual(await scores.allTextContents(),["3.0","2.0"]);
+  assert.equal(await firstStars.locator('[aria-pressed="true"]').getAttribute("aria-label"),"2 星");
   const preview = art.locator("button.tl-art").first();
   const stage = $("#svgDetailPreview");
   const picture = stage.locator("img");
@@ -1446,6 +1515,11 @@ try {
   await $("#startTest").click();
   await $("#svgResults .svg-result-preview img").nth(customTargets-1).waitFor();
   await $('.tl-run[data-kind="pelican"] .tl-kind small').getByText("自定义").waitFor();
+  await stars.nth(customTargets-1).waitFor();
+  assert.equal(await stars.locator('[aria-pressed="true"]').count(),0);
+  await leaderboard.getByText("待评分").first().waitFor();
+  await switchBoard("历史总榜");
+  assert.deepEqual(await scores.allTextContents(),["3.0","2.0"]);
   await page.goto("http://localhost:3456/?theme=light");
   await $("body.ready").waitFor();
   await $("#svgResults .svg-result-preview img").nth(1).waitFor();
@@ -1473,6 +1547,10 @@ try {
   await $("body.ready").waitFor();
   await $("label[for=modeCandy]").click();
   await runs.nth(15).waitFor();
+  await switchBoard("历史总榜");
+  await leaderboard.getByText("18 次",{exact:true}).waitFor();
+  await leaderboard.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  await screenshot("ranking-history-narrow");
   assert.equal(await runs.count(),16);
   await runs.first().locator(".tl-summary").click();
   await runs.first().locator(".tl-answer").waitFor();

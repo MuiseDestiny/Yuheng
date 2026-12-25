@@ -17007,31 +17007,6 @@ function createAuditExport(report) {
   };
 }
 
-// public/audit-ranking.js
-var MAX_AUDIT_RANKINGS = 8;
-function identity(entry) {
-  return `${entry.baseUrl.toLowerCase()}|${entry.model.toLowerCase()}`;
-}
-function normalizeAuditRanking(value, limit = MAX_AUDIT_RANKINGS) {
-  if (!Array.isArray(value)) return [];
-  return value.filter((entry) => typeof entry?.baseUrl === "string" && entry.baseUrl.trim() && typeof entry?.model === "string" && Number.isFinite(entry?.score) && entry.score >= 0 && entry.score <= 100 && Number.isFinite(Date.parse(entry?.completedAt))).map((entry) => ({
-    baseUrl: entry.baseUrl.trim(),
-    model: entry.model.trim(),
-    score: entry.score,
-    completedAt: entry.completedAt
-  })).sort((left, right) => right.score - left.score || Date.parse(right.completedAt) - Date.parse(left.completedAt)).slice(0, limit);
-}
-function upsertAuditRanking(value, entry, limit = MAX_AUDIT_RANKINGS) {
-  const nextEntry = normalizeAuditRanking([entry], 1)[0];
-  const current = normalizeAuditRanking(value, limit);
-  if (!nextEntry) return current;
-  const nextIdentity = identity(nextEntry);
-  return normalizeAuditRanking(
-    [...current.filter((item) => identity(item) !== nextIdentity), nextEntry],
-    limit
-  );
-}
-
 // public/provider-icon.js
 var OPENAI_WIRES = /* @__PURE__ */ new Set(["responses", "chat-completions"]);
 var OPENAI_ICON = { id: "openai", provider: "openai" };
@@ -17638,10 +17613,10 @@ function mountResultDetail({ ui: ui2, node: node2, icon: icon2, platform: platfo
     rate.value.title = speed?.title || "";
     total2.value.textContent = formatCount2(resultTokenCount(result.usage));
     breakdown.replaceChildren();
-    function tokens(label, value, subset, count2) {
-      if (value === null && count2 === null) return;
+    function tokens(label, value, subset, count3) {
+      if (value === null && count3 === null) return;
       const item = node2("span", "", label + " " + formatCount2(value));
-      if (count2 !== null) item.append(node2("span", "", `\uFF08\u542B${subset} ${formatCount2(count2)}\uFF09`));
+      if (count3 !== null) item.append(node2("span", "", `\uFF08\u542B${subset} ${formatCount2(count3)}\uFF09`));
       breakdown.append(item);
     }
     tokens("\u8F93\u5165", usage.inputTokens, "\u7F13\u5B58", usage.cachedInputTokens);
@@ -17865,7 +17840,7 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
       const next = configs2().find((c) => c.id === config.id);
       if (!controller && next) void run([next], retry);
     });
-    const identity2 = node2("div", "fp-identity");
+    const identity = node2("div", "fp-identity");
     const mark2 = node2("span", "provider-icon");
     if (info2.family) renderProviderIcon2(mark2, info2.family);
     else mark2.append(icon2("fingerprint-pattern"));
@@ -17877,8 +17852,8 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
     const source = node2("small", "fp-source");
     target.append(name, source);
     if (nextOnly) target.append(node2("small", "fp-next", "\u4E0B\u6B21\u5DF2\u9009 \xB7 \u672A\u53C2\u52A0\u672C\u8F6E"));
-    identity2.append(mark2, target);
-    title.append(identity2, retry);
+    identity.append(mark2, target);
+    title.append(identity, retry);
     item.append(title);
     return { item, retry, targetLabel, source };
   }
@@ -18032,12 +18007,13 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
         method: "POST",
         signal,
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ configs: targets.map(({ id, model, wire, reasoningEffort }) => ({ id, model, wire, reasoningEffort })) })
+        body: JSON.stringify({ retry: Boolean(retry), configs: targets.map(({ id, model, wire, reasoningEffort }) => ({ id, model, wire, reasoningEffort })) })
       });
       await readComparisonStream(response, (event) => {
+        if (event.type === "start") platform2.refreshRankings();
         if (event.type === "sample" && running.has(event.id)) {
-          const { index, count: count2, expected, state } = event;
-          const sample = { count: count2, expected, state };
+          const { index, count: count3, expected, state } = event;
+          const sample = { count: count3, expected, state };
           running.get(event.id).samples[index] = sample;
           const tile = cards.get(event.id)?.tiles?.[index];
           if (tile) paintSample(tile, index, sample);
@@ -18271,7 +18247,7 @@ function coverageNote(report, original) {
 }
 
 // magpie/workspace-scroll.js
-var anchors = ".test-row, .svg-result-card, .fp-card, .check-matrix > .check-card, .ranking-list, .tl-run";
+var anchors = ".test-row, .svg-result-card, .fp-card, .check-matrix > .check-card, .model-ranking, .tl-run";
 var correction = /* @__PURE__ */ new WeakMap();
 function keepWorkspacePosition(element, render3, preferred) {
   const scroll = element?.closest(".workspace-scroll");
@@ -18331,15 +18307,15 @@ function outcome(run, item) {
     if (run.error) return "\u5931\u8D25";
   }
   if (!item && run.targets.length > 1) {
-    const count2 = run.targets.length;
+    const count3 = run.targets.length;
     const number = (state) => run.targets.filter((target2) => target2.state === state).length;
-    if (run.kind === "fingerprint") return run.targets.filter((t) => t.top).length + " / " + count2 + " \u83B7\u5F97\u6392\u540D";
+    if (run.kind === "fingerprint") return run.targets.filter((t) => t.top).length + " / " + count3 + " \u83B7\u5F97\u6392\u540D";
     const failed = number("error") + number("empty");
-    if (failed) return failed + " / " + count2 + " \u672A\u5B8C\u6210";
+    if (failed) return failed + " / " + count3 + " \u672A\u5B8C\u6210";
     if (run.kind === "candy" && !run.conversation) {
-      return run.custom ? count2 + " \u4E2A\u9700\u6838\u5BF9" : number("correct") + " / " + count2 + " \u6B63\u786E";
+      return run.custom ? count3 + " \u4E2A\u9700\u6838\u5BF9" : number("correct") + " / " + count3 + " \u6B63\u786E";
     }
-    return count2 + " \u4E2A\u76EE\u6807";
+    return count3 + " \u4E2A\u76EE\u6807";
   }
   const target = item || run.targets[0];
   if (run.kind === "pelican" && target.state === "unscored" && (!target.label || target.label === "\u9700\u6838\u5BF9")) return "";
@@ -18354,12 +18330,12 @@ function outcome(run, item) {
   }
   return target.label || HISTORY_LABELS[target.state] || "\u672A\u5B8C\u6210";
 }
-function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon2, drawingPreview }) {
+function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon2, drawingPreview, rankings: rankings2 }) {
   const panel = node2("section", "timeline");
   panel.setAttribute("aria-label", "\u6D4B\u8BD5\u65F6\u95F4\u7EBF");
   const title = node2("header", "tl-header");
-  const count2 = node2("span", "tl-count");
-  title.append(node2("h2", "", "\u6D4B\u8BD5\u65F6\u95F4\u7EBF"), count2, node2("small", "", "\u4EC5\u4FDD\u5B58\u5728\u672C\u673A"));
+  const count3 = node2("span", "tl-count");
+  title.append(node2("h2", "", "\u6D4B\u8BD5\u65F6\u95F4\u7EBF"), count3, node2("small", "", "\u4EC5\u4FDD\u5B58\u5728\u672C\u673A"));
   const list = node2("div", "tl-list");
   const message = node2("p", "tl-message", "\u6B63\u5728\u8BFB\u53D6\u8BB0\u5F55\u2026");
   message.setAttribute("role", "status");
@@ -18367,7 +18343,7 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
   more.hidden = true;
   panel.append(title, list, message, more);
   workspace.append(panel);
-  function identity2(item) {
+  function identity(item) {
     const account = item.account && (platform2.accounts.get(item.account)?.label || "\u6307\u5B9A\u8D26\u53F7");
     return join([item.model, account, item.paused && "\u5DF2\u505C\u7528"]);
   }
@@ -18379,11 +18355,11 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
     animateDisclosure(section);
     return section;
   }
-  function renderTarget(run, item) {
+  function renderTarget(run, item, index) {
     const block = node2("article", "tl-target");
     const head = node2("div", "tl-target-head");
     const status = outcome(run, item);
-    head.append(node2("strong", "", identity2(item)));
+    head.append(node2("strong", "", identity(item)));
     if (status) {
       const verdict = node2("span", "", status);
       verdict.dataset.tone = tone(run, item);
@@ -18411,7 +18387,11 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
     if (run.kind === "pelican") {
       const text3 = item.text || extractSvgOutput(item.answer);
       if (text3) {
-        block.append(drawingPreview(text3, identity2(item), run.at, item), disclosure("\u67E5\u770B\u6E90\u7801", node2("pre", "", text3)));
+        const preview = drawingPreview(text3, identity(item), run.at, item);
+        if (!preview.disabled && item.state === "unscored") {
+          head.append(rankings2.rating(run.id, index, item.stars, identity(item), preview.querySelector("img")));
+        }
+        block.append(preview, disclosure("\u67E5\u770B\u6E90\u7801", node2("pre", "", text3)));
       } else {
         block.append(node2("p", "tl-note", run.compact ? "\u65E7\u8BB0\u5F55\u672A\u4FDD\u5B58\u5B8C\u6574 SVG\uFF0C\u65E0\u6CD5\u9884\u89C8\u3002" : "\u672C\u6B21\u672A\u6536\u5230\u7ED8\u56FE\u3002"));
       }
@@ -18469,7 +18449,7 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
     if (run.rounds) heading.append(node2("small", "", "\u7B2C " + run.round + "/" + run.rounds + " \u8F6E"));
     if (run.compact) heading.append(node2("small", "tl-compact", "\u6458\u8981"));
     if (run.custom) heading.append(node2("small", "", "\u81EA\u5B9A\u4E49"));
-    const models = node2("span", "tl-models", run.targets.map(identity2).join("\u3001"));
+    const models = node2("span", "tl-models", run.targets.map(identity).join("\u3001"));
     models.title = models.textContent;
     summary.append(heading);
     const status = outcome(run);
@@ -18495,7 +18475,7 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
       try {
         const detail = await platform2.json("/api/timeline?id=" + run.id);
         if (!detail.compact) heading.querySelector(".tl-compact")?.remove();
-        body.replaceChildren(...detail.targets.map((item) => renderTarget(detail, item)));
+        body.replaceChildren(...detail.targets.map((item, index) => renderTarget(detail, item, index)));
         if (detail.prompt) body.prepend(disclosure("\u672C\u6B21\u63D0\u793A\u8BCD", node2("pre", "", detail.prompt)));
         if (detail.error) body.prepend(node2("p", "tl-error", detail.error));
       } catch {
@@ -18529,6 +18509,7 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
     if (entries.some((entry) => entry.isIntersecting) && !failed) void load(true);
   }, { root: workspace.closest(".workspace-scroll"), rootMargin: "200px" });
   async function load(older = false) {
+    if (!older) void rankings2.load(kind);
     if (loading) {
       if (!older) refreshAgain = true;
       return;
@@ -18542,7 +18523,7 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
       if (requested !== kind) return;
       keepWorkspacePosition(panel, () => {
         page.items.forEach(insert);
-        count2.textContent = String(page.count);
+        count3.textContent = String(page.count);
         message.textContent = page.warning || (page.count ? "" : "\u6D4B\u8BD5\u7ED3\u675F\u540E\uFF0C\u53EF\u5728\u8FD9\u91CC\u56DE\u770B\u6BCF\u6B21\u7ED3\u679C\u3002");
         more.hidden = cursor ? !page.more : seen.size >= page.count;
         more.textContent = "\u67E5\u770B\u66F4\u65E9\u7684\u8BB0\u5F55";
@@ -18571,12 +18552,13 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
     clearTimeout(timer);
     seen.clear();
     list.replaceChildren();
-    count2.textContent = "";
+    count3.textContent = "";
     message.textContent = "\u6B63\u5728\u8BFB\u53D6\u8BB0\u5F55\u2026";
     more.hidden = true;
     void load();
   });
   platform2.refreshTimeline = () => void load();
+  platform2.refreshRankings = () => void rankings2.load(kind);
   platform2.refreshTimeline();
 }
 
@@ -18604,8 +18586,8 @@ function mountDrawingView({ ui: ui2, node: node2, icon: icon2, openDialog: openD
   const header = dialog.querySelector(".modal-heading");
   const close2 = header.querySelector("[data-close-dialog]");
   const brand = node2("span", "provider-icon");
-  const identity2 = node2("div", "drawing-identity");
-  identity2.append(ui2.svgDetailHeading, ui2.svgDetailModel);
+  const identity = node2("div", "drawing-identity");
+  identity.append(ui2.svgDetailHeading, ui2.svgDetailModel);
   const tabs = node2("div", "drawing-tabs");
   tabs.setAttribute("role", "group");
   tabs.setAttribute("aria-label", "\u7ED8\u56FE\u89C6\u56FE");
@@ -18614,7 +18596,7 @@ function mountDrawingView({ ui: ui2, node: node2, icon: icon2, openDialog: openD
   showImage.prepend(icon2("eye"));
   showCode.prepend(icon2("braces"));
   tabs.append(showImage, showCode);
-  header.replaceChildren(brand, identity2, tabs, close2);
+  header.replaceChildren(brand, identity, tabs, close2);
   const source = ui2.svgDetailCode;
   source.tabIndex = 0;
   source.setAttribute("aria-label", "SVG \u6E90\u7801");
@@ -18630,9 +18612,9 @@ function mountDrawingView({ ui: ui2, node: node2, icon: icon2, openDialog: openD
   const footer = node2("footer", "drawing-footer");
   const stats = node2("div", "drawing-stats");
   const state = node2("span", "drawing-state");
-  const count2 = node2("span");
+  const count3 = node2("span");
   const elapsed = node2("span");
-  stats.append(state, count2, elapsed);
+  stats.append(state, count3, elapsed);
   const copy = button("\u590D\u5236\u6E90\u7801", "\u590D\u5236 SVG \u6E90\u7801", () => void copyText2(source.textContent));
   copy.prepend(icon2("copy"));
   footer.append(stats, toolbar, copy);
@@ -18726,7 +18708,7 @@ function mountDrawingView({ ui: ui2, node: node2, icon: icon2, openDialog: openD
       if (follow) source.scrollTop = source.scrollHeight;
     }
     copy.disabled = !text3;
-    count2.textContent = (loading ? "\u5DF2\u63A5\u6536 " : "") + text3.length.toLocaleString("zh-CN") + " \u5B57\u7B26";
+    count3.textContent = (loading ? "\u5DF2\u63A5\u6536 " : "") + text3.length.toLocaleString("zh-CN") + " \u5B57\u7B26";
     elapsed.hidden = !Number.isFinite(milliseconds);
     elapsed.textContent = elapsed.hidden ? "" : "\u8017\u65F6 " + formatFirstTokenDelay(milliseconds);
     const waiting = !text3 && !result.reasoningText;
@@ -18889,7 +18871,7 @@ function mountSettings({ ui: ui2, node: node2, icon: icon2, platform: platform2,
   route.id = "settingsRoute";
   modelDialog.setAttribute("aria-describedby", "settingsRoute settingsModelId");
   model.heading.append(route, paused);
-  const identity2 = node2("div", "settings-id");
+  const identity = node2("div", "settings-id");
   const path2 = node2("span");
   path2.id = "settingsModelId";
   const copy = node2("button", "icon-button");
@@ -18898,8 +18880,8 @@ function mountSettings({ ui: ui2, node: node2, icon: icon2, platform: platform2,
   copy.setAttribute("aria-label", copy.title);
   copy.append(icon2("copy"));
   copy.addEventListener("click", () => void copyText2(ui2.modelId.value));
-  identity2.append(path2, copy);
-  model.heading.after(identity2);
+  identity.append(path2, copy);
+  model.heading.after(identity);
   modelForm.querySelector('label[for="modelName"]').textContent = "\u663E\u793A\u540D\u79F0";
   ui2.modelName.placeholder = "\u8F93\u5165\u663E\u793A\u540D\u79F0";
   modelForm.querySelector('label[for="modelTemperature"]').textContent = "\u6E29\u5EA6";
@@ -18925,8 +18907,8 @@ function mountSettings({ ui: ui2, node: node2, icon: icon2, platform: platform2,
   const batch = prepareForm(batchForm);
   batch.title.textContent = "\u6279\u91CF\u8BBE\u7F6E";
   batch.mark.append(icon2("settings-2"));
-  const count2 = node2("span", "settings-route");
-  batch.heading.append(count2);
+  const count3 = node2("span", "settings-route");
+  batch.heading.append(count3);
   batch.heading.after(ui2.batchDescription);
   ui2.batchDescription.textContent = "\u53EA\u4FEE\u6539\u52FE\u9009\u7684\u53C2\u6570";
   batchDialog.setAttribute("aria-describedby", "batchDescription");
@@ -18956,7 +18938,7 @@ function mountSettings({ ui: ui2, node: node2, icon: icon2, platform: platform2,
       modelDialog.querySelector(".modal-content").scrollTop = 0;
     },
     batch(size) {
-      count2.textContent = size + " \u4E2A\u6A21\u578B";
+      count3.textContent = size + " \u4E2A\u6A21\u578B";
       batch.save.disabled = true;
       openDialog2(batchDialog, ui2.batchProtocolEnabled);
       batchDialog.querySelector(".modal-content").scrollTop = 0;
@@ -19129,23 +19111,23 @@ function formatModelRow(row, config, effort, platform2, node2, icon2) {
   if (route) details.append(node2("span", "route-separator", " \xB7 "), node2("span", "model-route", route));
   const label = row.querySelector(".model-choice-info");
   label.replaceChildren(title, details);
-  const identity2 = [model, thinking && "\u601D\u8003" + thinking, state, source, route].filter(Boolean).join(" \xB7 ");
-  label.title = config.model + "\n" + identity2;
+  const identity = [model, thinking && "\u601D\u8003" + thinking, state, source, route].filter(Boolean).join(" \xB7 ");
+  label.title = config.model + "\n" + identity;
   row.dataset.provider = info?.provider || "";
   row.dataset.model = config.model.slice(config.model.indexOf("/") + 1);
   row.dataset.account = account ? account.enabled ? "enabled" : "disabled" : info?.routing ? "route" : "auto";
   row.dataset.search = [
     config.model,
-    identity2,
+    identity,
     account?.ref.slice(-6),
     account?.enabled === false ? "\u5DF2\u6682\u505C" : ""
   ].join(" ").toLowerCase();
   if (info?.pinOnly) row.dataset.pinOnly = "true";
   if (!account && !info?.routing && info?.accounts.some((a) => a.ref && a.enabled)) row.dataset.duplicateRoute = "true";
   row.classList.toggle("account-choice", Boolean(account));
-  row.querySelector("input").setAttribute("aria-label", "\u9009\u62E9 " + identity2);
+  row.querySelector("input").setAttribute("aria-label", "\u9009\u62E9 " + identity);
   const edit = row.querySelector(".model-edit");
-  edit.title = "\u7F16\u8F91 " + identity2;
+  edit.title = "\u7F16\u8F91 " + identity;
   edit.setAttribute("aria-label", edit.title);
 }
 function promptEditor({ editor, ui: ui2, icon: icon2, node: node2, openDialog: openDialog2 }) {
@@ -19284,8 +19266,8 @@ function mountSelectionUndo({ sidebar, ui: ui2, node: node2, icon: icon2, select
     if (ui2.modeAudit.checked) return dismiss();
     pending = pending.filter((id) => !selectedIds().has(id) && rowForModel2(id));
     if (!pending.length) return dismiss();
-    const count2 = "\u5DF2\u53D6\u6D88 " + pending.length + " \u9879";
-    if (message.textContent !== count2) message.textContent = count2;
+    const count3 = "\u5DF2\u53D6\u6D88 " + pending.length + " \u9879";
+    if (message.textContent !== count3) message.textContent = count3;
     const label = rowForModel2(pending.at(-1))?.querySelector("input")?.getAttribute("aria-label");
     undo.title = label ? "\u6062\u590D" + label : "\u6062\u590D\u4E0A\u6B21\u53D6\u6D88\u7684\u9009\u62E9";
     notice.hidden = false;
@@ -19318,7 +19300,7 @@ function mountSelectionUndo({ sidebar, ui: ui2, node: node2, icon: icon2, select
   window.addEventListener("pagehide", dismiss);
   return { sync, rememberDeselection: rememberDeselection2 };
 }
-function mount({ ui: ui2, icon: icon2, node: node2, platform: platform2, configs: configs2, showToast: showToast2, refresh, busy, selectedIds, activeAudit, editor, openDialog: openDialog2, renderProviderIcon: renderProviderIcon2, copyText: copyText2, toggleSelection: toggleSelection2, rowForModel: rowForModel2 }) {
+function mount({ ui: ui2, icon: icon2, node: node2, platform: platform2, rankings: rankings2, configs: configs2, showToast: showToast2, refresh, busy, selectedIds, activeAudit, editor, openDialog: openDialog2, renderProviderIcon: renderProviderIcon2, copyText: copyText2, toggleSelection: toggleSelection2, rowForModel: rowForModel2 }) {
   const find = (selector) => document.querySelector(selector);
   const top = find(".plugin-bar");
   const sidebar = find(".sidebar");
@@ -19507,11 +19489,275 @@ function mount({ ui: ui2, icon: icon2, node: node2, platform: platform2, configs
   ui2.noResults.querySelector("p").textContent = "\u6700\u591A\u540C\u65F6\u6D4B\u8BD5 8 \u4E2A\u6A21\u578B\uFF0C\u5728\u8FD9\u91CC\u67E5\u770B\u7B54\u6848\u3001\u8017\u65F6\u548C\u7528\u91CF\u3002";
   ui2.emptyAddModel.remove();
   const { drawingPreview, openDrawing: openDrawing2, updateDrawing: updateDrawing2 } = mountDrawingView({ ui: ui2, node: node2, icon: icon2, openDialog: openDialog2, platform: platform2, renderProviderIcon: renderProviderIcon2, copyText: copyText2 });
-  mountTimeline(workspace, { platform: platform2, node: node2, icon: icon2, drawingPreview });
+  workspace.append(rankings2.panel);
+  mountTimeline(workspace, { platform: platform2, node: node2, icon: icon2, drawingPreview, rankings: rankings2 });
   update();
   document.body.classList.add("ready");
   document.getElementById("loading").remove();
   return { openDrawing: openDrawing2, updateDrawing: updateDrawing2, rememberDeselection: selectionUndo.rememberDeselection, settings: settings2 };
+}
+
+// magpie/ranking-view.js
+var qualityLabels = { candy: "\u6B63\u786E\u7387", audit: "\u63A5\u53E3\u8BC4\u5206", fingerprint: "\u6307\u7EB9\u8D28\u91CF" };
+var qualityRules = {
+  candy: "\u7B54\u5BF9\u5F97 70 \u5206\uFF0C\u7B54\u9519\u5F97 0 \u5206\u3002\u7A7A\u7B54\u6848\u548C\u8BF7\u6C42\u5931\u8D25\u603B\u5206\u4E3A 0\u3002\u81EA\u5B9A\u4E49\u9898\u548C\u65E0\u6CD5\u5224\u5B9A\u7684\u7B54\u6848\u4E0D\u8BA1\u5206\u3002",
+  audit: "\u63A5\u53E3\u8BC4\u5206\u6298\u7B97\u4E3A 70 \u5206\u3002\u8017\u65F6\u548C\u7528\u91CF\u53D6\u9996\u6B21\u6210\u529F\u7684\u8FDE\u901A\u6027\u68C0\u67E5\uFF0C\u672A\u5B8C\u6210\u7684\u4F53\u68C0\u4E0D\u8BA1\u5206\u3002",
+  fingerprint: "\u6709\u6548\u91C7\u6837\u5360 50 \u5206\uFF0C\u8BF7\u6C42\u6A21\u578B\u5728\u53C2\u8003\u5E93\u5185\u7684\u76F8\u5BF9\u6982\u7387\u5360 20 \u5206\u3002\u90E8\u5206\u6837\u672C\u6216\u5E93\u5916\u6A21\u578B\u7565\u53BB\u6982\u7387\u9879\uFF0C\u65E0\u6709\u6548\u7ED3\u679C\u8BA1 0 \u5206\u3002\u8017\u65F6\u53D6\u6574\u7EC4\u7528\u65F6\uFF0C\u7528\u91CF\u53D6\u4E09\u6B21\u5408\u8BA1\u3002\u6307\u7EB9\u4EC5\u4F9B\u53C2\u8003\u3002"
+};
+var count2 = (n) => Math.round(n).toLocaleString("zh-CN");
+function scoreRule(kind, benchmark) {
+  const grouping = "\u540C\u4E00\u4F9B\u5E94\u5546\u7684\u540C\u6B3E\u6A21\u578B\u5408\u5E76\u8D26\u53F7\uFF0C\u6309\u5747\u5206\u6392\u540D\u3002\u5355\u9879\u91CD\u6D4B\u53EA\u66FF\u6362\u672C\u6B21\u5BF9\u5E94\u7ED3\u679C\uFF0C\u5386\u53F2\u603B\u699C\u4FDD\u7559\u6BCF\u6B21\u5F97\u5206\u3002";
+  if (kind === "pelican") return "\u6BCF\u5F20\u56FE\u53EF\u8BC4 1 \u81F3 5 \u661F\uFF0C\u518D\u70B9\u4E00\u6B21\u5F53\u524D\u661F\u7EA7\u5373\u53EF\u6E05\u9664\u3002\u672A\u8BC4\u5206\u7684\u56FE\u7247\u4E0D\u53C2\u4E0E\u5747\u5206\u3002" + grouping;
+  return qualityRules[kind] + "\u8017\u65F6\u5360 20 \u5206\uFF0CToken \u7528\u91CF\u5360 10 \u5206\u3002\u4E24\u9879\u5747\u6309\u6743\u91CD \xD7 \u57FA\u51C6 \xF7\uFF08\u57FA\u51C6 + \u5B9E\u6D4B\u503C\uFF09\u8BA1\u5206\uFF0C\u57FA\u51C6\u5206\u522B\u4E3A " + benchmark.ms / 1e3 + " \u79D2\u548C " + count2(benchmark.tokens) + " Tokens\u3002\u7F3A\u5931\u9879\u4E0D\u8BA1\u6743\u91CD\uFF0C\u6309\u5269\u4F59\u9879\u6298\u7B97\u4E3A\u767E\u5206\u5236\u3002" + grouping;
+}
+function createRankings({ platform: platform2, node: node2, icon: icon2, showToast: showToast2 }) {
+  const panel = node2("section", "model-ranking");
+  panel.setAttribute("aria-label", "\u6A21\u578B\u6392\u540D");
+  const header = node2("header", "rank-header");
+  const info = node2("details", "rank-info");
+  const summary = node2("summary");
+  const rules = node2("p");
+  const title = node2("h2", "", "\u6A21\u578B\u6392\u540D");
+  summary.title = "\u8BC4\u5206\u8BF4\u660E";
+  summary.setAttribute("aria-label", summary.title);
+  summary.append(title, icon2("info"));
+  info.append(summary, rules);
+  animateDisclosure(info);
+  const scope2 = node2("div", "rank-scope");
+  scope2.setAttribute("role", "group");
+  scope2.setAttribute("aria-label", "\u6392\u540D\u8303\u56F4");
+  const current = node2("button", "", "\u672C\u6B21\u53C2\u4E0E");
+  const history = node2("button", "", "\u5386\u53F2\u603B\u699C");
+  scope2.append(node2("i", "rank-indicator"), current, history);
+  header.append(info, scope2);
+  const body = node2("div", "rank-body");
+  const note = node2("p", "rank-note");
+  note.setAttribute("role", "status");
+  panel.append(header, body, note);
+  let kind, data, revision = 0, historical = false;
+  const stars = /* @__PURE__ */ new Map();
+  const saving = /* @__PURE__ */ new Map();
+  const lookups = /* @__PURE__ */ new Map();
+  function setScope(next) {
+    if (historical !== next) body.scrollTop = 0;
+    historical = next;
+    scope2.classList.toggle("history", next);
+    current.setAttribute("aria-pressed", String(!next));
+    history.setAttribute("aria-pressed", String(next));
+    if (data) render3();
+  }
+  current.addEventListener("click", () => setScope(false));
+  history.addEventListener("click", () => setScope(true));
+  setScope(false);
+  function render3() {
+    const art = kind === "pelican";
+    const rows = historical ? data.history : data.current;
+    const table = node2("table", "rank-table");
+    table.setAttribute("aria-label", historical ? "\u5386\u53F2\u603B\u699C" : "\u672C\u6B21\u53C2\u4E0E");
+    const columns = ["\u6392\u540D", "\u6A21\u578B", "\u4F9B\u5E94\u5546", art ? "\u5DF2\u8BC4" : "\u8BA1\u5206", art ? "\u5E73\u5747\u661F\u7EA7" : "\u7EFC\u5408\u5206"];
+    const labels2 = table.createTHead().insertRow();
+    for (const column of columns) {
+      const th = node2("th", "", column);
+      th.scope = "col";
+      labels2.append(th);
+    }
+    const tbody = table.createTBody();
+    let rank;
+    for (const [i2, row] of rows.entries()) {
+      const tr = tbody.insertRow();
+      const scored = row.score != null;
+      if (i2 === 0 || rows[i2 - 1].score !== row.score) rank = i2 + 1;
+      tr.classList.toggle("leading", rank === 1 && scored);
+      tr.insertCell().append(node2("span", "rank-position", scored ? String(rank) : "\u2014"));
+      const info2 = platform2.directory.get(row.model);
+      const slash = row.model.indexOf("/");
+      const model = node2("strong", "rank-name", row.model.slice(slash + 1));
+      model.title = row.model;
+      const source = info2?.source || (slash > 0 ? row.model.slice(0, slash) : "Magpie");
+      const provider = node2("div", "rank-provider");
+      provider.title = source;
+      provider.append(providerMark(info2, platform2, node2, icon2), node2("span", "", source));
+      tr.insertCell().append(model);
+      tr.insertCell().append(provider);
+      const times = tr.insertCell();
+      times.textContent = (historical ? row.count : row.count + "/" + row.total) + (art ? " \u5F20" : " \u6B21");
+      const score = node2("div", "rank-value");
+      if (scored) {
+        if (art) score.append(icon2("star"));
+        score.append(node2("strong", "", row.score.toFixed(1)));
+      } else score.append(row.label);
+      tr.insertCell().append(score);
+      if (!art && scored) {
+        const metrics = tbody.insertRow();
+        metrics.className = "rank-facts";
+        const facts = metrics.insertCell();
+        facts.colSpan = 5;
+        const values = [qualityLabels[kind] + " " + Number(row.quality.toFixed(1)) + (kind === "audit" ? " \u5206" : "%")];
+        if (row.ms != null) values.push("\u5E73\u5747\u8017\u65F6 " + formatFirstTokenDelay(row.ms));
+        if (row.tokens != null) values.push("\u5E73\u5747 " + count2(row.tokens) + " Tokens");
+        facts.append(...values.map((value) => node2("span", "", value)));
+      }
+    }
+    const empty = art ? "\u5728\u7ED8\u56FE\u5361\u7247\u6216\u65F6\u95F4\u7EBF\u4E2D\u70B9\u51FB\u661F\u661F\uFF0C\u5373\u53EF\u53C2\u4E0E\u6392\u540D\u3002" : "\u5B8C\u6210\u6D4B\u8BD5\u540E\uFF0C\u6709\u6548\u7ED3\u679C\u4F1A\u5728\u8FD9\u91CC\u6392\u540D\u3002";
+    const content = rows.length ? table : node2("p", "rank-empty", empty);
+    keepWorkspacePosition(panel, () => {
+      body.replaceChildren(content);
+      note.textContent = data.skipped ? "\u6709 " + data.skipped + " \u6761\u8BB0\u5F55\u65E0\u6CD5\u8BFB\u53D6\uFF0C\u5DF2\u8DF3\u8FC7\u3002" : "";
+    }, panel);
+  }
+  async function load(next) {
+    const request = ++revision;
+    if (kind !== next) {
+      kind = next;
+      panel.dataset.kind = kind;
+      data = null;
+      body.replaceChildren();
+      info.open = false;
+      rules.textContent = "\u6B63\u5728\u8BFB\u53D6\u8BC4\u5206\u8BF4\u660E\u2026";
+      setScope(false);
+      note.textContent = "\u6B63\u5728\u8BFB\u53D6\u6392\u540D\u2026";
+    }
+    try {
+      const result = await platform2.json("/api/ranking?kind=" + kind);
+      if (request !== revision) return;
+      data = result;
+      rules.textContent = scoreRule(kind, data.benchmark);
+      for (const { id, index, stars: value } of data.drawings || []) {
+        const key2 = id + ":" + index;
+        if (!saving.has(key2)) sync(key2, value);
+      }
+      if (kind === "pelican") {
+        for (const meta of document.querySelectorAll(".drawing-meta")) meta.resolveLegacy?.();
+      }
+      render3();
+    } catch {
+      if (request !== revision) return;
+      const retry = node2("button", "link-button", "\u91CD\u8BD5");
+      retry.addEventListener("click", () => void load(kind));
+      note.replaceChildren("\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u6392\u540D\u3002", retry);
+    }
+  }
+  function paint(group, preview) {
+    const value = stars.get(group.dataset.rating) || 0;
+    for (const [i2, button] of [...group.children].entries()) {
+      const n = i2 + 1;
+      button.classList.toggle("lit", n <= (preview ?? value));
+      button.setAttribute("aria-pressed", String(n === value));
+      button.title = value === n ? n + " \u661F\uFF0C\u518D\u6B21\u70B9\u51FB\u6E05\u9664\u8BC4\u5206" : "\u8BC4\u4E3A " + n + " \u661F";
+      button.tabIndex = n === (value || 1) ? 0 : -1;
+    }
+  }
+  function sync(key2, value) {
+    stars.set(key2, value);
+    for (const group of document.querySelectorAll(".drawing-rating")) {
+      if (group.dataset.rating === key2) paint(group);
+    }
+  }
+  async function save(key2, value) {
+    const pending = saving.get(key2);
+    if (pending) {
+      pending.latest = value;
+      sync(key2, value);
+      return;
+    }
+    const [id, index] = key2.split(":");
+    let confirmed = stars.get(key2) || 0;
+    const edit = { latest: value };
+    saving.set(key2, edit);
+    sync(key2, value);
+    try {
+      while (confirmed !== edit.latest) {
+        const next = edit.latest;
+        await platform2.json("/api/drawing-rating", { id, index: Number(index), stars: next });
+        confirmed = next;
+      }
+    } catch {
+      sync(key2, confirmed);
+      showToast2("\u8BC4\u5206\u672A\u80FD\u4FDD\u5B58\uFF0C\u8BF7\u518D\u8BD5\u4E00\u6B21");
+    } finally {
+      saving.delete(key2);
+      if (kind === "pelican") void load(kind);
+    }
+  }
+  function rating(id, index, value, label, image) {
+    const key2 = id + ":" + index;
+    if (!stars.has(key2)) stars.set(key2, value || 0);
+    const group = node2("div", "drawing-rating");
+    group.dataset.rating = key2;
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", label + " \u7ED8\u56FE\u8BC4\u5206");
+    for (let n = 1; n <= 5; n++) {
+      const button = node2("button");
+      button.type = "button";
+      button.setAttribute("aria-label", n + " \u661F");
+      button.append(icon2("star"));
+      button.addEventListener("pointerenter", () => paint(group, n));
+      button.addEventListener("click", () => void save(key2, stars.get(key2) === n ? 0 : n));
+      button.addEventListener("keydown", (event) => {
+        const next = { ArrowRight: n + 1, ArrowUp: n + 1, ArrowLeft: n - 1, ArrowDown: n - 1, Home: 1, End: 5, Delete: 0 }[event.key];
+        if (next == null) return;
+        event.preventDefault();
+        const target = Math.min(5, Math.max(event.key === "Delete" ? 0 : 1, next));
+        group.children[Math.max(0, target - 1)].focus({ preventScroll: true });
+        void save(key2, target);
+      });
+      group.append(button);
+    }
+    image?.addEventListener("error", () => group.remove(), { once: true });
+    group.addEventListener("pointerleave", () => paint(group));
+    paint(group);
+    return group;
+  }
+  function drawingMeta(source) {
+    const meta = node2("div", "drawing-meta");
+    meta.append(source);
+    return meta;
+  }
+  async function resolveDrawing(record2) {
+    if (!lookups.has(record2.id)) {
+      const request = platform2.json("/api/timeline?id=" + record2.id);
+      lookups.set(record2.id, request.finally(() => lookups.delete(record2.id)));
+    }
+    const run = await lookups.get(record2.id);
+    return run.targets[record2.index];
+  }
+  function bindCard(card, result, config) {
+    const meta = card.modelId.parentElement;
+    const image = card.preview.querySelector("img");
+    if (meta.result === result && meta.image === image && meta.ready === !result.loading) return;
+    meta.result = result;
+    meta.image = image;
+    meta.ready = !result.loading;
+    meta.resolveLegacy = null;
+    meta.querySelector(".drawing-rating")?.remove();
+    if (!image || result.loading || result.pending || result.notice || result.error) return;
+    const label = result.name + " " + card.modelId.textContent;
+    if (/^\d{13}-[a-f0-9-]{36}(?:-pelican)?:\d+$/.test(result.measurementId)) {
+      const [id, index] = result.measurementId.split(":");
+      meta.append(rating(id, index, 0, label, image));
+      return;
+    }
+    const account = result.id.startsWith("acct-") ? result.id : void 0;
+    let resolving = false;
+    meta.resolveLegacy = async () => {
+      const record2 = data?.drawings?.find((entry) => entry.model === (config || result).model && entry.account === account);
+      if (!record2 || resolving) return;
+      resolving = true;
+      try {
+        const item = await resolveDrawing(record2);
+        if (meta.image !== image || meta.result !== result || image.parentElement !== card.preview) return;
+        if (extractSvgOutput(item.text || item.answer) !== extractSvgOutput(result.text)) return;
+        result.measurementId = record2.id + ":" + record2.index;
+        meta.resolveLegacy = null;
+        meta.append(rating(record2.id, record2.index, item.stars, label, image));
+      } catch {
+        resolving = false;
+        if (meta.isConnected && meta.image === image) showToast2("\u65E7\u7ED8\u56FE\u8BC4\u5206\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\uFF0C\u53EF\u5728\u65F6\u95F4\u7EBF\u91CD\u8BD5");
+      }
+    };
+    void meta.resolveLegacy();
+  }
+  return { panel, load, rating, drawingMeta, bindCard };
 }
 
 // public/workbench.js
@@ -19643,10 +19889,10 @@ var ui = Object.fromEntries([
   "auditAdvice",
   "auditMeta",
   "auditExport",
-  "auditChecks",
-  "auditRanking"
+  "auditChecks"
 ].map((id) => [id, $2(id)]));
 var platform = await openWorkspace(KEYS);
+var rankings = createRankings({ platform, node, icon, showToast });
 var localStorage = platform.local;
 var fetch2 = platform.request;
 var BENCHMARKS2 = createTasks(localStorage);
@@ -19714,7 +19960,6 @@ var historyPointer = "mouse";
 var auditRun = null;
 var auditNotice = "";
 var auditReport = normalizeAuditReport(storage.read(KEYS.lastAudit));
-var auditRankings = normalizeAuditRanking(storage.read(KEYS.auditRanking));
 function isTesting() {
   return Boolean(experiment || activeRuns.hasActive());
 }
@@ -20091,7 +20336,7 @@ function createSvgCard(result) {
   nameRow.append(name, buttonIcon("rotate-ccw", `\u91CD\u65B0\u7ED8\u5236 ${result.name}`, (event) => {
     void runTest(result.id, null, event.currentTarget);
   }, "svg-result-retry icon-button"));
-  information.append(nameRow, modelId);
+  information.append(nameRow, rankings.drawingMeta(modelId));
   const providerIcon = node("span", "provider-icon");
   const selectForCompare = node("input");
   selectForCompare.type = "checkbox";
@@ -20139,6 +20384,7 @@ function updateSvgCard(result, provider) {
     emptyStatus: svgEmptyStatus(result, issue),
     onImageError: syncSvgCompareSelection
   });
+  rankings.bindCard(card, result, configs.find((c) => c.id === result.id));
   card.status.textContent = issue?.copyPrompt ? issue.hint : result.notice || result.error || "";
   card.copy.hidden = !issue?.copyPrompt;
   card.note.hidden = !card.status.textContent;
@@ -20154,8 +20400,8 @@ function syncSvgCompareSelection() {
   for (const id of svgCompareIds) {
     if (!isSvgComparable(id)) svgCompareIds.delete(id);
   }
-  const count2 = svgCompareIds.size;
-  const full = count2 === SVG_COMPARE_LIMIT;
+  const count3 = svgCompareIds.size;
+  const full = count3 === SVG_COMPARE_LIMIT;
   for (const [id, card] of svgCards) {
     const checked = svgCompareIds.has(id);
     const available = isSvgComparable(id);
@@ -20164,7 +20410,7 @@ function syncSvgCompareSelection() {
     card.selectForCompare.parentElement.title = !available ? "\u6682\u65E0\u53EF\u5BF9\u6BD4\u7684\u7ED8\u56FE" : full && !checked ? "\u6700\u591A\u9009\u4E24\u5F20\uFF0C\u8BF7\u5148\u53D6\u6D88\u4E00\u5F20" : "\u52A0\u5165\u7ED8\u56FE\u5BF9\u6BD4";
     card.element.classList.toggle("is-compared", checked);
   }
-  const status = count2 ? `\u5DF2\u9009 ${count2} / ${SVG_COMPARE_LIMIT} \u5F20` : "\u52FE\u9009\u4E24\u5F20\u7ED8\u56FE\u8FDB\u884C\u5BF9\u6BD4";
+  const status = count3 ? `\u5DF2\u9009 ${count3} / ${SVG_COMPARE_LIMIT} \u5F20` : "\u52FE\u9009\u4E24\u5F20\u7ED8\u56FE\u8FDB\u884C\u5BF9\u6BD4";
   if (ui.svgCompareCount.textContent !== status) ui.svgCompareCount.textContent = status;
   ui.svgCompareToolbar.hidden = !svgCards.size;
   ui.svgCompareButton.disabled = !full;
@@ -20321,7 +20567,7 @@ function updateOverview() {
   ui.runCaption.textContent = shown.length ? `${summary.completed} / ${shown.length} \u5B8C\u6210` : "\u5C1A\u672A\u8FD0\u884C";
   ui.resultOverview.hidden = shown.length < 2 || !summary.completed || BENCHMARK2 === SVG_BENCHMARK2;
   const statistics = [["correct", "\u6B63\u786E", summary.correct], ["incorrect", "\u9519\u8BEF", summary.incorrect], ["neutral", "\u672A\u5B8C\u6210", summary.errors], ["neutral", "\u9700\u6838\u5BF9", summary.unscored]];
-  ui.resultOverview.replaceChildren(...statistics.filter(([tone2, , count2]) => count2 > 0 && BENCHMARK2 !== SVG_BENCHMARK2 && (!BENCHMARK2.custom || tone2 === "neutral")).map(([tone2, label, value]) => {
+  ui.resultOverview.replaceChildren(...statistics.filter(([tone2, , count3]) => count3 > 0 && BENCHMARK2 !== SVG_BENCHMARK2 && (!BENCHMARK2.custom || tone2 === "neutral")).map(([tone2, label, value]) => {
     const stat = node("span", "overview-stat");
     stat.dataset.tone = tone2;
     stat.append(node("span", "", label), node("strong", "", String(value)));
@@ -20473,10 +20719,11 @@ async function runTest(targetId = null, session = null, retry) {
     const response = await fetch2("/api/compare", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/x-ndjson" },
-      body: JSON.stringify({ benchmark: BENCHMARK2.id, prompt: BENCHMARK2.prompt, configs: runConfigs }),
+      body: JSON.stringify({ benchmark: BENCHMARK2.id, prompt: BENCHMARK2.prompt, configs: runConfigs, retry: targetId ? true : void 0 }),
       signal: controller.signal
     });
     await readComparisonStream(response, (event) => {
+      if (event.type === "start") platform.refreshRankings();
       const incoming = event.result;
       if (!incoming || !ids.has(incoming.id) || !activeRuns.acceptsResult(run, incoming.id)) return;
       const result = results.find((item) => item.id === incoming.id);
@@ -20491,6 +20738,7 @@ async function runTest(targetId = null, session = null, retry) {
       } else if (event.type === "result") {
         result.loading = false;
         result.text = String(incoming.text || "");
+        if (BENCHMARK2 === SVG_BENCHMARK2 && event.runId) result.measurementId = event.runId + ":" + runConfigs.findIndex((c) => c.id === result.id);
         result.reasoningText = String(incoming.reasoningText || incoming.thinking || "");
         result.model = String(incoming.model || result.model);
         result.usage = incoming.usage && typeof incoming.usage === "object" ? incoming.usage : {};
@@ -20990,23 +21238,6 @@ function paintAudit(freshId) {
   else ui.auditStatus.textContent = "\u9009\u62E9\u914D\u7F6E\u540E\u5F00\u59CB\u4F53\u68C0";
   updateAuditControls();
 }
-function renderAuditRanking() {
-  if (!auditRankings.length) {
-    ui.auditRanking.replaceChildren(node("li", "ranking-empty", "\u5B8C\u6210\u4E00\u6B21\u6709\u6548\u4F53\u68C0\u540E\uFF0C\u8FD9\u91CC\u4F1A\u5217\u51FA\u672C\u673A\u7684\u5386\u53F2\u6700\u9AD8\u5206\uFF08\u6700\u591A 8 \u6761\uFF09\u3002"));
-    return;
-  }
-  ui.auditRanking.replaceChildren(...auditRankings.map((entry, index) => {
-    const row = node("li", "ranking-row");
-    row.append(
-      node("span", "ranking-rank", String(index + 1).padStart(2, "0")),
-      node("span", "ranking-host", entry.baseUrl),
-      node("span", "ranking-model", entry.model),
-      node("span", "ranking-score", String(Math.round(entry.score))),
-      node("span", "ranking-time", formatHistoryTime(entry.completedAt))
-    );
-    return row;
-  }));
-}
 async function startAudit() {
   if (auditRun) {
     stopAudit();
@@ -21040,6 +21271,7 @@ async function startAudit() {
       signal: run.controller.signal
     });
     await readComparisonStream(response, (event) => {
+      if (event.type === "start") platform.refreshRankings();
       if (auditRun !== run) return;
       if (event.type === "check") {
         const check = sanitizeAuditCheck(event.check, redact);
@@ -21051,10 +21283,6 @@ async function startAudit() {
         if (!report) throw new Error("\u4F53\u68C0\u62A5\u544A\u683C\u5F0F\u65E0\u6548");
         auditReport = report;
         if (!storage.set(KEYS.lastAudit, report)) showToast("\u6D4F\u89C8\u5668\u65E0\u6CD5\u4FDD\u5B58\u4F53\u68C0\u62A5\u544A\uFF0C\u8BF7\u68C0\u67E5\u5B58\u50A8\u7A7A\u95F4");
-        if (report.summary.level !== "incomplete") {
-          auditRankings = upsertAuditRanking(auditRankings, { baseUrl: report.target.host, model: snap.id.startsWith("acct-") ? report.target.model + " #" + snap.id.slice(-6) : report.target.model, score: report.summary.overallScore, completedAt: report.completedAt });
-          storage.set(KEYS.auditRanking, auditRankings);
-        }
         showToast(report.summary.level === "incomplete" ? "\u4F53\u68C0\u672A\u5B8C\u6210\uFF1A\u8FDE\u63A5\u5931\u8D25" : `\u4F53\u68C0\u5B8C\u6210 \xB7 ${auditGrade(report.summary)} \xB7 ${report.summary.overallScore} \u5206`);
       }
     }, { isActive: () => auditRun === run, signal: run.controller.signal });
@@ -21067,7 +21295,6 @@ async function startAudit() {
     platform.refreshTimeline();
     if (auditRun === run) auditRun = null;
     renderAudit();
-    renderAuditRanking();
   }
 }
 function stopAudit() {
@@ -21275,7 +21502,6 @@ renderBenchmark();
 renderModels();
 renderResults();
 renderAudit();
-renderAuditRanking();
 setMode(location.hash === "#audit" ? "audit" : "compare", { updateHash: false });
 async function refreshModels() {
   await platform.refresh();
@@ -21299,6 +21525,7 @@ var { openDrawing, updateDrawing, rememberDeselection, settings } = mount({
   icon,
   node,
   platform,
+  rankings,
   configs: () => configs,
   showToast,
   refresh: refreshModels,
