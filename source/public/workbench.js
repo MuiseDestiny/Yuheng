@@ -313,7 +313,13 @@ function verdictBadge(result) {
   const badge = node("span", "verdict");
   badge.dataset.state = verdict.state;
   const symbols = { correct: "circle-check", incorrect: "circle-x", error: "triangle-alert", empty: "circle-x", running: "loader-circle", pending: "clock-3", unscored: "circle-help", previous: "file-text" };
-  badge.append(icon(symbols[verdict.state]), node("span", "", verdict.label));
+  const symbol = icon(symbols[verdict.state]);
+  if (verdict.state === "running") {
+    const spinner = node("span", "verdict-spinner");
+    spinner.append(symbol);
+    badge.append(spinner);
+  } else badge.append(symbol);
+  badge.append(node("span", "", verdict.label));
   return badge;
 }
 
@@ -674,6 +680,38 @@ function createTestRow(result) {
   return row;
 }
 
+function updateRowDuration(elements, result) {
+  const startedAt = activeRuns.startedAtFor(result.id);
+  const milliseconds = result.loading && startedAt ? Date.now() - startedAt : result.totalMs;
+  elements.duration.textContent = result.pending ? "—" : formatFirstTokenDelay(milliseconds);
+  elements.duration.title = result.pending ? "尚未运行" : `${Math.round(milliseconds || 0)} ms`;
+}
+
+function updateRowAnswer(elements, result) {
+  const svgTest = BENCHMARK === SVG_BENCHMARK;
+  const answer = svgTest || BENCHMARK.custom ? null : normalizeAnswer(result.text);
+  elements.hasText = Boolean(result.text);
+  elements.hasDrawing = svgTest && Boolean(extractSvgOutput(result.text));
+  if (result.text) {
+    const value = svgTest ? (elements.hasDrawing ? "SVG 已生成" : result.loading ? "正在绘制…" : "无完整 SVG") : answer ?? result.text;
+    const text = node("span", `answer-value${answer === null ? " is-text" : ""}`, value);
+    text.title = result.text;
+    elements.answer.replaceChildren(text);
+  } else {
+    const issue = modelIssue(result.error);
+    const placeholder = node("span", "answer-placeholder", result.loading ? "等待回答…" : issue?.label || (result.error ? "请求失败" : result.pending ? "尚未运行" : "无答案"));
+    placeholder.title = issue?.hint || result.error || "";
+    elements.answer.replaceChildren(placeholder);
+
+  }
+}
+
+function updateRowFirstToken(elements, result) {
+  elements.firstTokenMs = result.firstTokenMs;
+  elements.firstToken.textContent = result.loading && result.firstTokenMs === null ? "等待首字" : formatFirstTokenDelay(result.firstTokenMs);
+  elements.firstToken.title = Number.isFinite(result.firstTokenMs) ? `最新请求答案首字延迟 ${Math.round(result.firstTokenMs)} ms` : result.loading ? "收到答案文本后显示" : result.pending ? "尚未运行" : "最新请求没有可用的首字延迟记录";
+}
+
 function updateTestRow(result) {
   const elements = rowElements.get(result.id);
   if (!elements) return;
@@ -684,26 +722,13 @@ function updateTestRow(result) {
   renderTargetSource(elements.modelId, info);
   elements.paused.hidden = !info.paused;
   renderProviderMark(elements.providerIcon, info, platform, node, icon);
-  const svgTest = BENCHMARK === SVG_BENCHMARK;
-  const answer = svgTest || BENCHMARK.custom ? null : normalizeAnswer(result.text);
-  if (result.text) {
-    const text = node("span", `answer-value${answer === null ? " is-text" : ""}`, svgTest ? (extractSvgOutput(result.text) ? "SVG 已生成" : result.loading ? "正在绘制…" : "无完整 SVG") : answer ?? result.text);
-    text.title = result.text;
-    elements.answer.replaceChildren(text);
-  } else {
-    const issue = modelIssue(result.error);
-    const placeholder = node("span", "answer-placeholder", result.loading ? "等待回答…" : issue?.label || (result.error ? "请求失败" : result.pending ? "尚未运行" : "无答案"));
-    placeholder.title = issue?.hint || result.error || "";
-    elements.answer.replaceChildren(placeholder);
-
+  updateRowAnswer(elements, result);
+  // Keep the spinner mounted and let the clock advance the timer between state changes.
+  if (!result.loading || elements.verdict.firstElementChild?.dataset.state !== "running") {
+    elements.verdict.replaceChildren(verdictBadge(result));
+    updateRowDuration(elements, result);
   }
-  elements.verdict.replaceChildren(verdictBadge(result));
-  const startedAt = activeRuns.startedAtFor(result.id);
-  const milliseconds = result.loading && startedAt ? Date.now() - startedAt : result.totalMs;
-  elements.duration.textContent = result.pending ? "—" : formatFirstTokenDelay(milliseconds);
-  elements.duration.title = result.pending ? "尚未运行" : `${Math.round(milliseconds || 0)} ms`;
-  elements.firstToken.textContent = result.loading && result.firstTokenMs === null ? "等待首字" : formatFirstTokenDelay(result.firstTokenMs);
-  elements.firstToken.title = Number.isFinite(result.firstTokenMs) ? `最新请求答案首字延迟 ${Math.round(result.firstTokenMs)} ms` : result.loading ? "收到答案文本后显示" : result.pending ? "尚未运行" : "最新请求没有可用的首字延迟记录";
+  updateRowFirstToken(elements, result);
   const tokens = resultTokenCount(result.usage);
   const usage = readUsage(result.usage);
   const cacheFraction = usage.cachedInputTokens !== null && usage.inputTokens > 0 ? usage.cachedInputTokens / usage.inputTokens : null;
@@ -782,18 +807,48 @@ function renderResults(retry) {
   }, retry);
 }
 
+// Keep the card mounted between the first text, the first complete SVG and the final result.
+function updateStreamingRow(result) {
+  const elements = rowElements.get(result.id);
+  if (!elements) return;
+  const drawing = svgCards.has(result.id);
+  const firstText = result.text && !elements.hasText;
+  const firstDrawing = drawing && !elements.hasDrawing && extractSvgOutput(result.text);
+  if (firstText || firstDrawing) {
+    updateTestRow(result);
+    return;
+  }
+  if (elements.firstTokenMs !== result.firstTokenMs) updateRowFirstToken(elements, result);
+  if (result.text) {
+    if (drawing) elements.answer.firstElementChild.title = result.text;
+    else updateRowAnswer(elements, result);
+  }
+  if (result.id === svgDetailId) refreshSvgDetail(result);
+}
+
 const renderBatcher = createRenderBatcher(ids => keepWorkspacePosition(ui.testRows, () => {
-  ids.forEach((id) => {
+  let completed = false;
+  for (const id of ids) {
     const result = results.find((item) => item.id === id);
-    if (result) updateTestRow(result);
-  });
-  updateOverview();
-  refreshResultDetail();
+    if (!result) continue;
+    if (result.loading) updateStreamingRow(result);
+    else {
+      updateTestRow(result);
+      completed = true;
+    }
+  }
+  if (completed) updateOverview();
+  if (ids.includes(detailId)) refreshResultDetail();
 }), { delay: 70 });
 
 function updateElapsed() {
   keepWorkspacePosition(ui.testRows, () => {
-  results.filter((result) => result.loading).forEach(updateTestRow);
+  for (const result of results) {
+    if (!result.loading) continue;
+    const elements = rowElements.get(result.id);
+    if (elements) updateRowDuration(elements, result);
+    if (result.id === svgDetailId) refreshSvgDetail(result);
+  }
   if (detailId) refreshResultDetail();
   });
 }
@@ -1135,6 +1190,25 @@ function openResult(id) {
   openDialog(ui.resultDialog, ui.resultDialogHeading);
   ui.resultDialog.querySelector(".modal-content").scrollTop = 0;
   refreshResultDetail();
+}
+
+function updateDetailMetrics(result) {
+  const startedAt = activeRuns.startedAtFor(result.id);
+  const duration = formatDuration(result.loading && startedAt ? Date.now() - startedAt : result.totalMs);
+  if (result.loading && ui.resultDetailMeta.dataset.running === result.measurementId) {
+    ui.resultDetailMeta.querySelector(".mono").textContent = duration;
+    return;
+  }
+  ui.resultDetailMeta.dataset.running = result.loading ? result.measurementId : "";
+  const tokens = resultTokenCount(result.usage);
+  ui.resultDetailMeta.replaceChildren(verdictBadge(result), node("span", "mono", duration), node("span", "", tokens === null ? "Token 用量未返回" : `${tokens.toLocaleString()} Tokens`));
+  const usage = readUsage(result.usage);
+  const metrics = node("span", "detail-usage", `输入 ${formatCount(usage.inputTokens)} · 输出 ${formatCount(usage.outputTokens)} · 缓存 ${formatCount(usage.cachedInputTokens)}`);
+  ui.resultDetailMeta.append(metrics, node("span", "mono", `${formatMoney(result.cost?.usd)} USD`));
+  if (Number.isFinite(result.cost?.usd) && !result.cost.complete) ui.resultDetailMeta.append(node("span", "", "基准估算 · 缓存信息不全或未计缓存写入加价"));
+  if (usage.reasoningTokens !== null) ui.resultDetailMeta.append(node("span", "", `推理 ${formatCount(usage.reasoningTokens)} Tokens（已含在输出）`));
+  if (result.cacheProbe) ui.resultDetailMeta.append(node("span", "", "长前缀缓存探测"));
+  if (result.conversation) ui.resultDetailMeta.append(node("span", "", `长对话第 ${result.round || 1} 轮 · 后续轮次已见历史答案，不计独立答题成绩`));
 }
 
 function refreshResultDetail() {

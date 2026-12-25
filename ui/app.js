@@ -17573,7 +17573,8 @@ function mountResultDetail({ ui: ui2, node: node2, icon: icon2, platform: platfo
     const info = targetInfo(config, platform2, result.model);
     const speed = outputSpeed(result);
     const usage = readUsage(result.usage);
-    const badge = verdictBadge2(result);
+    const current = verdict.firstElementChild;
+    const badge = result.loading && current?.dataset.state === "running" ? current : verdictBadge2(result);
     renderProviderMark(mark, info, platform2, node2, icon2);
     renderTargetSource(subtitle, info);
     const key2 = JSON.stringify([result.id, result.name, info, badge.dataset?.state, result.firstTokenMs, speed, usage, result.cost]);
@@ -17582,7 +17583,7 @@ function mountResultDetail({ ui: ui2, node: node2, icon: icon2, platform: platfo
     heading.textContent = result.name;
     heading.title = info.title;
     paused.hidden = !info.paused;
-    verdict.replaceChildren(badge);
+    if (badge !== current) verdict.replaceChildren(badge);
     first.value.textContent = formatFirstTokenDelay(result.firstTokenMs);
     rate.term.textContent = speed?.metric || "\u8F93\u51FA\u901F\u7387";
     rate.value.textContent = speed?.value || "\u2014";
@@ -20114,7 +20115,13 @@ function verdictBadge(result) {
   const badge = node("span", "verdict");
   badge.dataset.state = verdict.state;
   const symbols2 = { correct: "circle-check", incorrect: "circle-x", error: "triangle-alert", empty: "circle-x", running: "loader-circle", pending: "clock-3", unscored: "circle-help", previous: "file-text" };
-  badge.append(icon(symbols2[verdict.state]), node("span", "", verdict.label));
+  const symbol = icon(symbols2[verdict.state]);
+  if (verdict.state === "running") {
+    const spinner = node("span", "verdict-spinner");
+    spinner.append(symbol);
+    badge.append(spinner);
+  } else badge.append(symbol);
+  badge.append(node("span", "", verdict.label));
   return badge;
 }
 function recordHistory(result, config) {
@@ -20457,6 +20464,34 @@ function createTestRow(result) {
   rowElements.set(result.id, { ...fields, row, name, modelId, providerIcon, history, answer, lookup, verdict, duration, firstToken, average, tokens, cost, detail, retry });
   return row;
 }
+function updateRowDuration(elements, result) {
+  const startedAt = activeRuns.startedAtFor(result.id);
+  const milliseconds = result.loading && startedAt ? Date.now() - startedAt : result.totalMs;
+  elements.duration.textContent = result.pending ? "\u2014" : formatFirstTokenDelay(milliseconds);
+  elements.duration.title = result.pending ? "\u5C1A\u672A\u8FD0\u884C" : `${Math.round(milliseconds || 0)} ms`;
+}
+function updateRowAnswer(elements, result) {
+  const svgTest = BENCHMARK2 === SVG_BENCHMARK2;
+  const answer = svgTest || BENCHMARK2.custom ? null : normalizeAnswer(result.text);
+  elements.hasText = Boolean(result.text);
+  elements.hasDrawing = svgTest && Boolean(extractSvgOutput(result.text));
+  if (result.text) {
+    const value = svgTest ? elements.hasDrawing ? "SVG \u5DF2\u751F\u6210" : result.loading ? "\u6B63\u5728\u7ED8\u5236\u2026" : "\u65E0\u5B8C\u6574 SVG" : answer ?? result.text;
+    const text3 = node("span", `answer-value${answer === null ? " is-text" : ""}`, value);
+    text3.title = result.text;
+    elements.answer.replaceChildren(text3);
+  } else {
+    const issue = modelIssue(result.error);
+    const placeholder = node("span", "answer-placeholder", result.loading ? "\u7B49\u5F85\u56DE\u7B54\u2026" : issue?.label || (result.error ? "\u8BF7\u6C42\u5931\u8D25" : result.pending ? "\u5C1A\u672A\u8FD0\u884C" : "\u65E0\u7B54\u6848"));
+    placeholder.title = issue?.hint || result.error || "";
+    elements.answer.replaceChildren(placeholder);
+  }
+}
+function updateRowFirstToken(elements, result) {
+  elements.firstTokenMs = result.firstTokenMs;
+  elements.firstToken.textContent = result.loading && result.firstTokenMs === null ? "\u7B49\u5F85\u9996\u5B57" : formatFirstTokenDelay(result.firstTokenMs);
+  elements.firstToken.title = Number.isFinite(result.firstTokenMs) ? `\u6700\u65B0\u8BF7\u6C42\u7B54\u6848\u9996\u5B57\u5EF6\u8FDF ${Math.round(result.firstTokenMs)} ms` : result.loading ? "\u6536\u5230\u7B54\u6848\u6587\u672C\u540E\u663E\u793A" : result.pending ? "\u5C1A\u672A\u8FD0\u884C" : "\u6700\u65B0\u8BF7\u6C42\u6CA1\u6709\u53EF\u7528\u7684\u9996\u5B57\u5EF6\u8FDF\u8BB0\u5F55";
+}
 function updateTestRow(result) {
   const elements = rowElements.get(result.id);
   if (!elements) return;
@@ -20467,25 +20502,12 @@ function updateTestRow(result) {
   renderTargetSource(elements.modelId, info);
   elements.paused.hidden = !info.paused;
   renderProviderMark(elements.providerIcon, info, platform, node, icon);
-  const svgTest = BENCHMARK2 === SVG_BENCHMARK2;
-  const answer = svgTest || BENCHMARK2.custom ? null : normalizeAnswer(result.text);
-  if (result.text) {
-    const text3 = node("span", `answer-value${answer === null ? " is-text" : ""}`, svgTest ? extractSvgOutput(result.text) ? "SVG \u5DF2\u751F\u6210" : result.loading ? "\u6B63\u5728\u7ED8\u5236\u2026" : "\u65E0\u5B8C\u6574 SVG" : answer ?? result.text);
-    text3.title = result.text;
-    elements.answer.replaceChildren(text3);
-  } else {
-    const issue = modelIssue(result.error);
-    const placeholder = node("span", "answer-placeholder", result.loading ? "\u7B49\u5F85\u56DE\u7B54\u2026" : issue?.label || (result.error ? "\u8BF7\u6C42\u5931\u8D25" : result.pending ? "\u5C1A\u672A\u8FD0\u884C" : "\u65E0\u7B54\u6848"));
-    placeholder.title = issue?.hint || result.error || "";
-    elements.answer.replaceChildren(placeholder);
+  updateRowAnswer(elements, result);
+  if (!result.loading || elements.verdict.firstElementChild?.dataset.state !== "running") {
+    elements.verdict.replaceChildren(verdictBadge(result));
+    updateRowDuration(elements, result);
   }
-  elements.verdict.replaceChildren(verdictBadge(result));
-  const startedAt = activeRuns.startedAtFor(result.id);
-  const milliseconds = result.loading && startedAt ? Date.now() - startedAt : result.totalMs;
-  elements.duration.textContent = result.pending ? "\u2014" : formatFirstTokenDelay(milliseconds);
-  elements.duration.title = result.pending ? "\u5C1A\u672A\u8FD0\u884C" : `${Math.round(milliseconds || 0)} ms`;
-  elements.firstToken.textContent = result.loading && result.firstTokenMs === null ? "\u7B49\u5F85\u9996\u5B57" : formatFirstTokenDelay(result.firstTokenMs);
-  elements.firstToken.title = Number.isFinite(result.firstTokenMs) ? `\u6700\u65B0\u8BF7\u6C42\u7B54\u6848\u9996\u5B57\u5EF6\u8FDF ${Math.round(result.firstTokenMs)} ms` : result.loading ? "\u6536\u5230\u7B54\u6848\u6587\u672C\u540E\u663E\u793A" : result.pending ? "\u5C1A\u672A\u8FD0\u884C" : "\u6700\u65B0\u8BF7\u6C42\u6CA1\u6709\u53EF\u7528\u7684\u9996\u5B57\u5EF6\u8FDF\u8BB0\u5F55";
+  updateRowFirstToken(elements, result);
   const tokens = resultTokenCount(result.usage);
   const usage = readUsage(result.usage);
   const cacheFraction = usage.cachedInputTokens !== null && usage.inputTokens > 0 ? usage.cachedInputTokens / usage.inputTokens : null;
@@ -20566,17 +20588,45 @@ function renderResults(retry) {
     refreshResultDetail();
   }, retry);
 }
+function updateStreamingRow(result) {
+  const elements = rowElements.get(result.id);
+  if (!elements) return;
+  const drawing = svgCards.has(result.id);
+  const firstText = result.text && !elements.hasText;
+  const firstDrawing = drawing && !elements.hasDrawing && extractSvgOutput(result.text);
+  if (firstText || firstDrawing) {
+    updateTestRow(result);
+    return;
+  }
+  if (elements.firstTokenMs !== result.firstTokenMs) updateRowFirstToken(elements, result);
+  if (result.text) {
+    if (drawing) elements.answer.firstElementChild.title = result.text;
+    else updateRowAnswer(elements, result);
+  }
+  if (result.id === svgDetailId) refreshSvgDetail(result);
+}
 var renderBatcher = createRenderBatcher((ids) => keepWorkspacePosition(ui.testRows, () => {
-  ids.forEach((id) => {
+  let completed = false;
+  for (const id of ids) {
     const result = results.find((item) => item.id === id);
-    if (result) updateTestRow(result);
-  });
-  updateOverview();
-  refreshResultDetail();
+    if (!result) continue;
+    if (result.loading) updateStreamingRow(result);
+    else {
+      updateTestRow(result);
+      completed = true;
+    }
+  }
+  if (completed) updateOverview();
+  if (ids.includes(detailId)) refreshResultDetail();
 }), { delay: 70 });
 function updateElapsed() {
   keepWorkspacePosition(ui.testRows, () => {
-    results.filter((result) => result.loading).forEach(updateTestRow);
+    for (const result of results) {
+      if (!result.loading) continue;
+      const elements = rowElements.get(result.id);
+      if (elements) updateRowDuration(elements, result);
+      if (result.id === svgDetailId) refreshSvgDetail(result);
+    }
     if (detailId) refreshResultDetail();
   });
 }

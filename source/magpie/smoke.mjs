@@ -85,6 +85,8 @@ await page.addInitScript(() => {
           const push = delta => send({type:"delta",result:{id:target.id,...delta}});
           window.thinkDrawing = () => push({reasoningDelta:"Thinking"});
           window.startDrawing = () => push({textDelta:target.text.slice(0,42)});
+          window.continueDrawing = () => push({textDelta:target.text.slice(42,60)});
+          window.completeSvg = () => push({textDelta:target.text.slice(60)});
           window.finishDrawing = () => {
             events.filter(e=>e.type!=="delta").forEach(send);
             window.holdDrawing=false;
@@ -1075,6 +1077,13 @@ try {
   await settleDrawing();
   await checkProviderLogo(drawingDialog);
   const emptyBounds = await drawingDialog.boundingBox();
+  const drawingRow = $("#testRows .test-row:has(.target-source:has-text('alpha'))");
+  const spinner = drawingRow.locator('.verdict[data-state="running"] .verdict-spinner');
+  const rotation = await spinner.evaluateHandle(async icon => {
+    const animation = icon.getAnimations().find(item => item.animationName === "spin");
+    await animation.ready;
+    return { animation, start:animation.currentTime };
+  });
   await $("body").evaluate(()=>window.thinkDrawing());
   await drawingDialog.getByText("模型正在思考").waitFor();
   await $("body").evaluate(()=>window.startDrawing());
@@ -1088,9 +1097,26 @@ try {
   assert.ok(await $("#svgDetailPreview").isHidden());
   assert.ok(await drawingDialog.getByRole("button",{name:"复制 SVG 源码"}).isEnabled());
   await previewTab.click();
+  const answer = await drawingRow.locator(".answer-value").elementHandle();
+  await $("body").evaluate(()=>window.continueDrawing());
+  await drawingDialog.getByText("已接收 60 字符",{exact:true}).waitFor();
+  assert.ok(await answer.evaluate(el=>el.isConnected), "Partial SVG chunks should keep the existing status");
+  await answer.dispose();
+  await $("body").evaluate(()=>window.completeSvg());
+  await drawingRow.getByText("SVG 已生成").waitFor({state:"attached"});
+  await $("#svgDetailPreview img").waitFor();
+  assert.ok(await spinner.evaluate(async (icon, {animation,start}) => {
+    const timing = animation.effect.getTiming();
+    if (getComputedStyle(icon).animationTimingFunction !== "linear" || timing.iterations !== Infinity) return false;
+    const remaining = timing.duration - (animation.currentTime - start);
+    if (remaining > 0) await new Promise(resolve=>setTimeout(resolve, remaining + 50));
+    return icon.getAnimations().includes(animation) && animation.currentTime - start >= timing.duration;
+  }, rotation), "One continuous rotation must span reasoning, streamed SVG and clock updates");
+  await rotation.dispose();
   await $("body").evaluate(()=>window.finishDrawing());
   await $("#svgDetailPreview img").waitFor();
   await drawingDialog.getByText("已生成",{exact:true}).waitFor();
+  await spinner.waitFor({ state:"detached" });
   assert.deepEqual(await drawingDialog.boundingBox(),emptyBounds);
   assert.ok(await $(".drawing-zoom").isVisible());
   await screenshot("drawing-done");

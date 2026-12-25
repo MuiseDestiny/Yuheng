@@ -89,7 +89,8 @@ export function mountResultDetail({ui,node,icon,platform,formatCount,formatMoney
     const info = targetInfo(config,platform,result.model);
     const speed = outputSpeed(result);
     const usage = readUsage(result.usage);
-    const badge = verdictBadge(result);
+    const current = verdict.firstElementChild;
+    const badge = result.loading && current?.dataset.state === "running" ? current : verdictBadge(result);
     renderProviderMark(mark, info, platform, node, icon);
     renderTargetSource(subtitle, info);
     const key = JSON.stringify([result.id,result.name,info,badge.dataset?.state,result.firstTokenMs,speed,usage,result.cost]);
@@ -98,7 +99,7 @@ export function mountResultDetail({ui,node,icon,platform,formatCount,formatMoney
     heading.textContent = result.name;
     heading.title = info.title;
     paused.hidden = !info.paused;
-    verdict.replaceChildren(badge);
+    if (badge !== current) verdict.replaceChildren(badge);
     first.value.textContent = formatFirstTokenDelay(result.firstTokenMs);
     rate.term.textContent = speed?.metric || "输出速率";
     rate.value.textContent = speed?.value || "—";
