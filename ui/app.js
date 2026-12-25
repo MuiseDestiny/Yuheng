@@ -17752,6 +17752,20 @@ function animateDisclosure(disclosure, { prepare, remember, reveal } = {}) {
   });
 }
 
+// magpie/fingerprint-match.js
+function requestedCandidate(model, candidates = []) {
+  const name = model?.split("/").at(-1).trim().toLowerCase();
+  if (!name) return;
+  return candidates.find((entry) => [entry.model, entry.name].some((value) => value?.toLowerCase() === name));
+}
+function fingerprintTone(result) {
+  const [first, second] = result.candidates || [];
+  if (result.decision !== "scored" || result.used !== 3 || !Number.isFinite(first?.probability) || !Number.isFinite(second?.probability) || first.probability - second.probability < 0.01) return "neutral";
+  const requested = requestedCandidate(result.model, result.candidates);
+  if (!requested) return "neutral";
+  return requested === first ? "match" : "mismatch";
+}
+
 // magpie/fingerprint-view.js
 var key = "apicheck.fingerprints.v1";
 var labels = { scored: "\u5B8C\u6210", partial: "\u90E8\u5206\u6837\u672C", not_model: "\u5E8F\u5217\u7279\u5F81\u4E0D\u7B26", unscorable: "\u6837\u672C\u4E0D\u8DB3" };
@@ -17902,6 +17916,7 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
       var showRanking = showRanking2;
       const top = candidates[0];
       const disclosure = node2("details", "fp-disclosure");
+      disclosure.dataset.tone = fingerprintTone(result);
       const summary = node2("summary", "fp-match");
       const match = node2("span", "fp-top");
       const score = Number.isFinite(top.probability) ? percentage(top.probability) : result.decision === "partial" ? `\u90E8\u5206\u6837\u672C ${result.used}/3` : "\u4EC5\u6392\u540D";

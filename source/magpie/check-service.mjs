@@ -4,6 +4,7 @@ import { mkdtemp, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BENCHMARK } from "../public/benchmark.js";
+import { fingerprintTone } from "./fingerprint-match.js";
 import { gatewayOrigin, gatewayRequester } from "./gateway.mjs";
 import { createService } from "./service.mjs";
 import { loadCatalog } from "./catalog.mjs";
@@ -568,4 +569,15 @@ test("custom prompts validate local state and keep grading and export scoped to 
   assert.notEqual(candy.historyId,previousKey);
   assert.equal(art.custom,true);
   assert.equal(taskVerdict(results[0],candy).state,"correct");
+});
+
+test("fingerprint color requires three valid samples and an unambiguous in-library candidate",()=>{
+  const options = {decision:"scored",used:3,model:"alpha/gpt-demo",candidates:[
+    {name:"GPT-DEMO",probability:0.997},{name:"beta",probability:0.003},
+  ]};
+  assert.equal(fingerprintTone(options),"match");
+  assert.equal(fingerprintTone({...options,model:"alpha/beta"}),"mismatch");
+  assert.equal(fingerprintTone({...options,model:"alpha/beta-preview"}),"neutral");
+  assert.equal(fingerprintTone({...options,decision:"partial",used:2}),"neutral");
+  assert.equal(fingerprintTone({...options,candidates:[{name:"beta",probability:0.498},{name:"gpt-demo",probability:0.489}]}),"neutral");
 });

@@ -1396,6 +1396,7 @@ try {
   assert.equal(await $(".fp-ranking li").count(),5);
   assert.match(await $(".fp-expanded-title").textContent(),/仅保存前 5 名/);
   assert.match(await $(".fp-score").textContent(),/部分样本 2\/3/);
+  assert.equal(await $(".fp-disclosure").getAttribute("data-tone"),"neutral");
   assert.equal(await $(".fp-ranking .fp-track, .fp-ranking .fp-percent").count(),0);
   await screenshot("partial-narrow");
   await page.setViewportSize({width:847,height:610});
@@ -1771,6 +1772,26 @@ try {
   const endTop = await measureTop(probe);
   assert.ok(Math.abs(endTop-probeTop)<=1,"audit completion moved the visible probe from "+probeTop+" to "+endTop);
   assert.equal(await workspaceScroll.evaluate(el=>getComputedStyle(el).overscrollBehaviorY),"none");
+  // Both routes request the same model. The top library candidate differs.
+  await page.goto("about:blank");
+  const colored = (target,match)=>({...target,model:"alpha/gpt-demo",decision:"scored",used:3,completeRanking:true,
+    candidates:[{name:match ? "gpt-demo" : "demo-alt",probability:0.992},{name:match ? "demo-alt" : "gpt-demo",probability:0.008}]});
+  savedState["apicheck.fingerprints.v1"]=JSON.stringify({[pair.id]:colored(pair,true),[other.id]:colored(other,false)});
+  savedState["apicheck.selectedConfigs.v1"]=JSON.stringify([pair.id,other.id]);
+  await writeFile(stateFile,JSON.stringify(savedState));
+  for (const [theme,colors] of [["light",["rgb(227, 246, 235)","rgb(255, 240, 223)"]],["dark",["rgb(32, 62, 52)","rgb(71, 47, 32)"]]]) {
+    await page.setViewportSize({width:847,height:730});
+    await page.goto("http://localhost:3456/?theme="+theme);
+    await $("body.ready").waitFor();
+    await $("label[for=modeFingerprint]").click();
+    for (const [i,tone] of ["match","mismatch"].entries()) {
+      const fold = $('.fp-disclosure[data-tone="'+tone+'"]');
+      await fold.waitFor();
+      assert.equal(await fold.evaluate(el=>getComputedStyle(el).backgroundColor),colors[i]);
+      assert.doesNotMatch(await fold.locator("summary").innerText(),/一致|匹配|偏离/);
+    }
+    await screenshot("fingerprint-tones-"+theme);
+  }
   assert.ok(errors.length<=1 && errors.every(text=>text.includes("403")),JSON.stringify(errors));
   console.log("UI smoke passed");
 } catch(e) {

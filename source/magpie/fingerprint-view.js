@@ -1,6 +1,7 @@
 import { readComparisonStream } from "../public/ndjson.js";
 import { renderTargetSource, targetInfo } from "./result-view.js";
 import { animateDisclosure } from "./disclosure.js";
+import { fingerprintTone } from "./fingerprint-match.js";
 
 const key = "apicheck.fingerprints.v1";
 const labels = { scored:"完成", partial:"部分样本", not_model:"序列特征不符", unscorable:"样本不足" };
@@ -146,6 +147,7 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
     if (candidates.length) {
       const top = candidates[0];
       const disclosure = node("details","fp-disclosure");
+      disclosure.dataset.tone = fingerprintTone(result);
       const summary = node("summary","fp-match");
       const match = node("span","fp-top");
       const score = Number.isFinite(top.probability) ? percentage(top.probability)
