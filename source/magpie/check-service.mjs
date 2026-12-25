@@ -778,10 +778,10 @@ test("same paper across protocols and accounts, local grading, refresh, replay a
   assert.deepEqual((await (await failed("api/ranking?kind=intelligence")).json()).history,[]);
 });
 
-test("stopping intelligence cancels in-flight work and preserves only returned answers",async()=>{
+test("intelligence answers survive a host restart before the run ends and cancellation stops further requests",async()=>{
   const started = Promise.withResolvers();
   let requests = 0, stopped = false;
-  const {call} = await fixture((url,init)=>{
+  const {call,dir} = await fixture((url,init)=>{
     requests++;
     if (requests === 1) return Response.json({object:"response",output_text:"invalid"});
     started.resolve();
@@ -791,8 +791,14 @@ test("stopping intelligence cancels in-flight work and preserves only returned a
     },{once:true}));
   });
   const response = await call("api/intelligence",{size:18,configs:[config]});
+  const reader = response.body.getReader();
+  const {runId} = JSON.parse(new TextDecoder().decode((await reader.read()).value));
   await started.promise;
-  await response.body.cancel();
+  const reopened = await createTimeline(dir,async()=>({})).detail(runId);
+  assert.ok(reopened.interrupted);
+  assert.equal(reopened.targets[0].answers.length,1);
+  assert.equal(reopened.targets[0].answers[0].text,"invalid");
+  await reader.cancel();
   assert.equal(stopped,true);
   assert.equal(requests,2);
   const page = await (await call("api/timeline?kind=intelligence")).json();

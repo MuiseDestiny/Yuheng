@@ -10,18 +10,19 @@ export async function runIntelligence({configs,questions},emit,request,signal) {
     for (const [index,question] of questions.entries()) {
       if (signal.aborted) return;
       const id = config.id;
+      let response;
       await runComparison({configs:[config],prompt:question.prompt},event=>{
         if (signal.aborted || event.type !== "result") return;
         const {text,usage,totalMs,wire,error} = event.result;
-        const response = {ms:totalMs,tokens:resultTokenCount(usage),wire};
+        response = {ms:totalMs,tokens:resultTokenCount(usage),wire};
         if (error) response.error = error;
         else {
           response.correct = gradeAnswer(question,text);
           response.text = text.slice(0,2048);
           if (text.length > 2048) response.truncated = true;
         }
-        emit({type:"answer",id,index,response});
       },timedRequest,signal);
+      if (response && !signal.aborted) await emit({type:"answer",id,index,response});
     }
   }));
   if (!signal.aborted) emit({type:"complete"});

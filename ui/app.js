@@ -18157,7 +18157,10 @@ function intelligenceView({ ui: ui2, node: node2, svgNode: svgNode2, icon: icon2
       const saved = await platform2.json("/api/timeline?id=" + recent.id);
       if (test || controller || !saved.questions) return;
       test = saved;
-      status.textContent = "\u6700\u8FD1\u4E00\u6B21 \xB7 " + new Date(saved.at).toLocaleString("zh-CN") + (saved.stopped || saved.interrupted ? " \xB7 \u672A\u5B8C\u6210" : "");
+      const received = saved.targets.reduce((count3, item) => count3 + item.answers.length, 0);
+      const total2 = saved.questions.length * saved.targets.length;
+      const outcome2 = saved.stopped ? "\u5DF2\u505C\u6B62" : saved.interrupted || saved.error ? "\u5DF2\u4E2D\u65AD" : "\u5DF2\u7ED3\u675F";
+      status.textContent = "\u6700\u8FD1\u4E00\u6B21 \xB7 " + new Date(saved.at).toLocaleString("zh-CN") + " \xB7 " + outcome2 + " \xB7 \u5DF2\u4FDD\u5B58 " + received + " / " + total2 + " \u9053\u4F5C\u7B54";
       output.replaceChildren(comparison(saved).panel);
     } catch (error) {
       if (!test && !controller) status.textContent = "\u6700\u8FD1\u4E00\u6B21\u6D4B\u8BD5\u8BFB\u53D6\u5931\u8D25 \xB7 " + error.message;

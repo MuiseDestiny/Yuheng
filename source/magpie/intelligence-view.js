@@ -298,7 +298,11 @@ export function intelligenceView({ui,node,svgNode,icon,platform,configs,selected
       const saved = await platform.json("/api/timeline?id=" + recent.id);
       if (test || controller || !saved.questions) return;
       test = saved;
-      status.textContent = "最近一次 · " + new Date(saved.at).toLocaleString("zh-CN") + (saved.stopped || saved.interrupted ? " · 未完成" : "");
+      const received = saved.targets.reduce((count,item)=>count+item.answers.length,0);
+      const total = saved.questions.length * saved.targets.length;
+      const outcome = saved.stopped ? "已停止" : saved.interrupted || saved.error ? "已中断" : "已结束";
+      status.textContent = "最近一次 · " + new Date(saved.at).toLocaleString("zh-CN")
+        + " · " + outcome + " · 已保存 " + received + " / " + total + " 道作答";
       output.replaceChildren(comparison(saved).panel);
     } catch (error) {
       if (!test && !controller) status.textContent = "最近一次测试读取失败 · " + error.message;

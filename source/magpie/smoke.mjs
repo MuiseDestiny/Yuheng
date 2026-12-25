@@ -1378,6 +1378,7 @@ try {
   const iqEntry = $('.tl-run[data-kind="intelligence"]');
   await $("label[for=modeIntelligence]").click();
   await iq.getByText(/最近一次/).waitFor();
+  assert.match(await iq.locator(".iq-status").textContent(),/已结束 · 已保存 12 \/ 12 道作答/);
   assert.equal(await iq.locator(".iq-series").count(),2);
   await iqEntry.locator(".tl-summary").click();
   await iqEntry.locator(".iq-series").nth(1).waitFor({state:"attached"});

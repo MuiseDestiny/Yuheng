@@ -4368,18 +4368,19 @@ async function runIntelligence({ configs, questions }, emit, request, signal) {
     for (const [index, question] of questions.entries()) {
       if (signal.aborted) return;
       const id = config.id;
+      let response;
       await runComparison({ configs: [config], prompt: question.prompt }, (event) => {
         if (signal.aborted || event.type !== "result") return;
         const { text: text3, usage, totalMs, wire, error } = event.result;
-        const response = { ms: totalMs, tokens: resultTokenCount(usage), wire };
+        response = { ms: totalMs, tokens: resultTokenCount(usage), wire };
         if (error) response.error = error;
         else {
           response.correct = gradeAnswer(question, text3);
           response.text = text3.slice(0, 2048);
           if (text3.length > 2048) response.truncated = true;
         }
-        emit({ type: "answer", id, index, response });
       }, timedRequest, signal);
+      if (response && !signal.aborted) await emit({ type: "answer", id, index, response });
     }
   }));
   if (!signal.aborted) emit({ type: "complete" });
@@ -5367,6 +5368,15 @@ function createTimeline(stateDir, readState) {
     return {
       id: run.id,
       capture: capture(run, configs),
+      async checkpoint() {
+        await serialize(run.id, async () => {
+          try {
+            await replace({ ...run, interrupted: true });
+          } catch {
+            warning = "\u672A\u80FD\u4FDD\u5B58\u5F53\u524D\u7B54\u9898\u8FDB\u5EA6\uFF0C\u8BF7\u68C0\u67E5\u672C\u673A\u5B58\u50A8\u7A7A\u95F4\u548C\u6743\u9650\u3002";
+          }
+        });
+      },
       baseline(totalMs, usage) {
         Object.assign(run.targets[0], { totalMs, usage: readUsage(usage) });
       },
@@ -5480,12 +5490,16 @@ function streamEvents(run, input, requester, signal, history) {
   const stop = () => finish();
   return new ReadableStream({
     async start(sink) {
+      const send = (event) => {
+        if (!combined.aborted) sink.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+      };
       const emit = (event) => {
         if (combined.aborted) return;
         if (event.type === "answer" && event.response.error) event.response.error = redact(event.response.error);
         history?.capture(event);
         if ((event.type === "result" || event.type === "start" && event.questions) && history) event.runId = history.id;
-        sink.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+        if (event.type === "answer" && history) return history.checkpoint().then(() => send(event));
+        send(event);
       };
       combined.addEventListener("abort", stop, { once: true });
       let failure;

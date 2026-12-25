@@ -119,12 +119,16 @@ function streamEvents(run, input, requester, signal, history) {
   const stop = () => finish();
   return new ReadableStream({
     async start(sink) {
+      const send = event => {
+        if (!combined.aborted) sink.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+      };
       const emit = event => {
         if (combined.aborted) return;
         if (event.type === "answer" && event.response.error) event.response.error = redact(event.response.error);
         history?.capture(event);
         if ((event.type === "result" || (event.type === "start" && event.questions)) && history) event.runId = history.id;
-        sink.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+        if (event.type === "answer" && history) return history.checkpoint().then(()=>send(event));
+        send(event);
       };
       combined.addEventListener("abort", stop, { once:true });
       let failure;

@@ -318,6 +318,12 @@ export function createTimeline(stateDir, readState) {
     return {
       id:run.id,
       capture:capture(run,configs),
+      async checkpoint() {
+        await serialize(run.id,async()=>{
+          try { await replace({...run,interrupted:true}); }
+          catch { warning = "未能保存当前答题进度，请检查本机存储空间和权限。"; }
+        });
+      },
       baseline(totalMs,usage) {
         Object.assign(run.targets[0],{totalMs,usage:readUsage(usage)});
       },
