@@ -9,6 +9,7 @@ import { animateDisclosure } from "./disclosure.js";
 import { keepWorkspacePosition } from "./workspace-scroll.js";
 
 const modes = {
+  intelligence:["智力测试","brain-circuit"],
   pelican:["鹈鹕测试","bird"], candy:["糖果测试","candy"],
   audit:["接口体检","stethoscope"], fingerprint:["指纹测试","fingerprint-pattern"],
 };
@@ -45,6 +46,7 @@ function outcome(run, item) {
     return count + " 个目标";
   }
   const target = item || run.targets[0];
+  if (run.kind === "intelligence") return target.state === "scored" ? target.correct + "/" + run.size + " 正确" : "未完成";
   if (run.kind === "pelican" && target.state === "unscored" && (!target.label || target.label === "需核对")) return "";
   if (run.kind === "audit") {
     if ((target.summary?.level ?? target.level) === "incomplete") return "未完成";
@@ -58,12 +60,15 @@ function outcome(run, item) {
   return target.label || HISTORY_LABELS[target.state] || "未完成";
 }
 
-export function mountTimeline(workspace, { platform, node, icon, drawingPreview, rankings }) {
+export function mountTimeline(workspace, { platform, node, icon, drawingPreview, rankings, intelligence }) {
   const panel = node("section","timeline");
   panel.setAttribute("aria-label","测试时间线");
   const title = node("header","tl-header");
   const count = node("span","tl-count");
   title.append(node("h2","","测试时间线"),count,node("small","","仅保存在本机"));
+  const archive = node("button","subtle-button tl-archive","旧体检记录");
+  archive.hidden = true;
+  title.append(archive);
   const list = node("div","tl-list");
   const message = node("p","tl-message","正在读取记录…");
   message.setAttribute("role","status");
@@ -169,6 +174,7 @@ export function mountTimeline(workspace, { platform, node, icon, drawingPreview,
     const [name, symbol] = modes[run.kind];
     const heading = node("span","tl-kind");
     heading.append(icon(symbol),node("strong","",name));
+    if (run.size) heading.append(node("small","",run.size + " 题"));
     if (run.rounds) heading.append(node("small","","第 " + run.round + "/" + run.rounds + " 轮"));
     if (run.compact) heading.append(node("small","tl-compact","摘要"));
     if (run.custom) heading.append(node("small","","自定义"));
@@ -198,7 +204,8 @@ export function mountTimeline(workspace, { platform, node, icon, drawingPreview,
       try {
         const detail = await platform.json("/api/timeline?id=" + run.id);
         if (!detail.compact) heading.querySelector(".tl-compact")?.remove();
-        body.replaceChildren(...detail.targets.map((item,index) => renderTarget(detail,item,index)));
+        if (detail.kind === "intelligence") body.replaceChildren(intelligence.history(detail));
+        else body.replaceChildren(...detail.targets.map((item,index) => renderTarget(detail,item,index)));
         if (detail.prompt) body.prepend(disclosure("本次提示词",node("pre","",detail.prompt)));
         if (detail.error) body.prepend(node("p","tl-error",detail.error));
       } catch {
@@ -233,7 +240,7 @@ export function mountTimeline(workspace, { platform, node, icon, drawingPreview,
     if (entries.some(entry => entry.isIntersecting) && !failed) void load(true);
   }, {root:workspace.closest(".workspace-scroll"),rootMargin:"200px"});
   async function load(older = false) {
-    if (!older) void rankings.load(kind);
+    if (!older) void rankings.load(category());
     if (loading) { if (!older) refreshAgain = true; return; }
     loading = true;
     observer.disconnect();
@@ -242,6 +249,7 @@ export function mountTimeline(workspace, { platform, node, icon, drawingPreview,
     try {
       const page = await platform.json("/api/timeline?kind=" + requested + (cursor ? "&before=" + cursor : ""));
       if (requested !== kind) return;
+      if (kind === "intelligence" && !older) void intelligence.restore(page.items.find(item=>item.kind === kind));
       keepWorkspacePosition(panel, () => {
         page.items.forEach(insert);
         count.textContent = String(page.count);
@@ -266,9 +274,12 @@ export function mountTimeline(workspace, { platform, node, icon, drawingPreview,
     }
   }
   more.addEventListener("click",() => void load(!failed));
-  document.querySelector(".mode-switch").addEventListener("change",() => {
-    if (kind === category()) return;
-    kind = category();
+  function changeKind(next) {
+    if (kind === next) return;
+    kind = next;
+    archive.hidden = category() !== "intelligence";
+    archive.textContent = kind === "audit" ? "返回智力测试" : "旧体检记录";
+    title.querySelector("h2").textContent = kind === "audit" ? "旧体检记录" : "测试时间线";
     clearTimeout(timer);
     seen.clear();
     list.replaceChildren();
@@ -276,8 +287,10 @@ export function mountTimeline(workspace, { platform, node, icon, drawingPreview,
     message.textContent = "正在读取记录…";
     more.hidden = true;
     void load();
-  });
-  platform.refreshTimeline = () => void load();
-  platform.refreshRankings = () => void rankings.load(kind);
+  }
+  archive.addEventListener("click",()=>changeKind(kind === "audit" ? category() : "audit"));
+  document.querySelector(".mode-switch").addEventListener("change",()=>changeKind(category()));
+  platform.refreshTimeline = () => kind === "audit" ? changeKind(category()) : void load();
+  platform.refreshRankings = () => void rankings.load(category());
   platform.refreshTimeline();
 }

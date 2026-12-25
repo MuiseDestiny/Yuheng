@@ -8,9 +8,11 @@ import { BENCHMARKS, SVG_BENCHMARK } from "../public/benchmark.js";
 import { gatewayConfig } from "./gateway.mjs";
 import { loadCatalog, scopedRequester } from "./catalog.mjs";
 import { runFingerprint, referenceInfo } from "./fingerprint.mjs";
+import { createPaper } from "./intelligence.js";
+import { runIntelligence } from "./intelligence-runner.mjs";
 import { readWidth, widthKey } from "./sidebar-width.js";
 import { providerMarks } from "./provider-marks.mjs";
-import { createTimeline } from "./timeline.mjs";
+import { createTimeline, redact } from "./timeline.mjs";
 import { gatewayEvent } from "./audit.js";
 import { promptKey, resolveTask, validatePrompts } from "./prompts.js";
 
@@ -119,8 +121,9 @@ function streamEvents(run, input, requester, signal, history) {
     async start(sink) {
       const emit = event => {
         if (combined.aborted) return;
+        if (event.type === "answer" && event.response.error) event.response.error = redact(event.response.error);
         history?.capture(event);
-        if (event.type === "result" && history) event.runId = history.id;
+        if ((event.type === "result" || (event.type === "start" && event.questions)) && history) event.runId = history.id;
         sink.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
       };
       combined.addEventListener("abort", stop, { once:true });
@@ -239,15 +242,16 @@ export function createService({ port, uiDir, stateDir, downloads, requester, mar
         return reply({ ok: true });
       }
       if (path === "/api/export") {
-        if (!["audit", "compare"].includes(body.kind) || !body.report || typeof body.report !== "object") throw new Error("无效的报告");
+        if (!["audit", "compare", "intelligence"].includes(body.kind) || !body.report || typeof body.report !== "object") throw new Error("无效的报告");
         const filename = `玉衡-${body.kind}-${Date.now()}.json`;
         await writeFile(join(downloads, filename), JSON.stringify(body.report, null, 2), { flag: "wx", mode: 0o600 });
         return reply({ filename });
       }
       const audit = path === "/api/audit";
       const fingerprint = path === "/api/fingerprint";
-      if (!audit && !fingerprint && path !== "/api/compare") return reply({ error: "找不到接口" }, 404);
-      const task = !audit && !fingerprint ? resolveTask(body) : null;
+      const intelligence = path === "/api/intelligence";
+      if (!audit && !fingerprint && !intelligence && path !== "/api/compare") return reply({ error: "找不到接口" }, 404);
+      const task = path === "/api/compare" ? resolveTask(body) : null;
       if (task) body.prompt = body.prompt.trim();
       const targets = audit ? [body] : body.configs;
       if (!Array.isArray(targets) || !targets.length || targets.length > 8) throw new Error("请选择 1 至 8 个测试目标");
@@ -264,6 +268,20 @@ export function createService({ port, uiDir, stateDir, downloads, requester, mar
         }
       }
       const configs = targets.map(c => modelConfig(c, routes));
+      const requestTarget = taskRequester(scopedRequester(requester, routes), task, body.prompt);
+      if (intelligence) {
+        let questions;
+        if (body.paperId !== undefined) {
+          const previous = await timeline.detail(body.paperId);
+          if (previous.kind !== "intelligence") throw new Error("无法读取原试卷");
+          questions = previous.questions;
+        } else questions = createPaper(body.size);
+        const input = {questions, configs:validateCompareInput({configs,prompt:questions[0].prompt}).configs};
+        const history = await timeline.begin("intelligence",input.configs,{questions},routes);
+        return new Response(streamEvents(runIntelligence,input,requestTarget,request.signal,history), {
+          headers: { ...cors, "content-type": "application/x-ndjson; charset=utf-8" },
+        });
+      }
       let input = audit ? configs[0] : { ...body, configs };
       const validated = audit ? [{ ...validateAuditConfig(input), id:input.id }]
         : validateCompareInput(fingerprint ? {prompt:BENCHMARKS[0].prompt,configs} : input).configs;
@@ -283,7 +301,6 @@ export function createService({ port, uiDir, stateDir, downloads, requester, mar
           return response;
         },signal);
       } : fingerprint ? runFingerprint : runComparison;
-      const requestTarget = taskRequester(scopedRequester(requester, routes), task, body.prompt);
       return new Response(streamEvents(run, input, requestTarget, request.signal, history), {
         headers: { ...cors, "content-type": "application/x-ndjson; charset=utf-8" },
       });

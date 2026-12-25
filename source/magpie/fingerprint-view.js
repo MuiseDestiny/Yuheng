@@ -47,7 +47,7 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
   const start = node("button","primary-button");
   start.id = "fingerprintStart";
   start.setAttribute("aria-keyshortcuts","Control+Enter Meta+Enter");
-  ui.auditStart.after(start);
+  ui.startTest.after(start);
 
   const view = node("section","fingerprint-view");
   view.id = "fingerprintView";
@@ -62,7 +62,7 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
   intro.append(heading,info,estimate);
   const list = node("div","fp-list");
   view.append(intro,status,list);
-  ui.auditView.after(view);
+  ui.compareView.after(view);
   const saved = JSON.parse(platform.local.getItem(key) || "{}");
   const running = new Map();
   const cards = new Map();
@@ -305,7 +305,7 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
   start.addEventListener("click",()=>void run(chosen()));
   radio.addEventListener("change",()=>{
     document.body.dataset.mode = "fingerprint";
-    ui.compareView.hidden = ui.auditView.hidden = true;
+    ui.compareView.hidden = true;
     update();
   });
   document.addEventListener("keydown",event=>{

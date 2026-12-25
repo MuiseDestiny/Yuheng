@@ -1,4 +1,4 @@
-const anchors = ".test-row, .svg-result-card, .fp-card, .check-matrix > .check-card, .model-ranking, .tl-run";
+const anchors = ".test-row, .svg-result-card, .fp-card, .iq-question, .model-ranking, .tl-run";
 const correction = new WeakMap();
 
 // Measure immediately around each render so a streamed response never restores

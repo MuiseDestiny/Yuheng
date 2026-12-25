@@ -4208,6 +4208,183 @@ async function runFingerprint({ configs }, emit, request, signal) {
   emit({ type: "complete" });
 }
 
+// magpie/intelligence.js
+var dimensions = ["\u903B\u8F91\u63A8\u7406", "\u6570\u5B66\u63A8\u7406", "\u7A7A\u95F4\u63A8\u7406", "\u89C4\u5F8B\u5F52\u7EB3", "\u591A\u6B65\u63A8\u7406", "\u6307\u4EE4\u9075\u5FAA"];
+var levels = /* @__PURE__ */ new Map([[6, "\u5FEB\u901F"], [18, "\u6807\u51C6"], [36, "\u6DF1\u5EA6"]]);
+function integer(min, max) {
+  return min + Math.floor(Math.random() * (max - min + 1));
+}
+function shuffle(values) {
+  const items2 = [...values];
+  for (let i = items2.length - 1; i > 0; i--) {
+    const j = integer(0, i);
+    [items2[i], items2[j]] = [items2[j], items2[i]];
+  }
+  return items2;
+}
+function ordering(depth) {
+  const order = shuffle("ABCDEFGH").slice(0, 5 + Math.floor(depth / 2));
+  const clues = [];
+  for (let i = 1; i < order.length; i++) {
+    const j = integer(0, i - 1);
+    clues.push(integer(0, 1) ? `${order[i]} \u5728 ${order[j]} \u53F3\u8FB9\u7B2C ${i - j} \u683C` : `${order[j]} \u5728 ${order[i]} \u5DE6\u8FB9\u7B2C ${i - j} \u683C`);
+  }
+  return [`\u5C06 ${[...order].sort().join("\u3001")} \u5404\u653E\u5165\u4E00\u6392\u8FDE\u7EED\u7A7A\u683C\uFF0C\u6BCF\u683C\u4E00\u4E2A\u3002${shuffle(clues).join("\uFF1B")}\u3002\u6309\u4ECE\u5DE6\u5230\u53F3\u7684\u987A\u5E8F\u53EA\u8F93\u51FA\u8FDE\u5199\u7684\u5927\u5199\u5B57\u6BCD\u3002`, order.join("")];
+}
+function combinations(depth) {
+  const red = integer(4, 9 + depth), blue = integer(5, 10 + depth), green = integer(3, 8 + depth);
+  const limit = integer(2, Math.min(red, blue) - 1);
+  const count2 = (n, k) => {
+    let result = 1;
+    for (let i = 1; i <= k; i++) result = result * (n - i + 1) / i;
+    return result;
+  };
+  const size = limit + 2 + Math.floor(depth / 2);
+  let ways = 0;
+  for (let r = limit; r < size; r++) {
+    for (let b = 1; b <= size - r; b++) {
+      ways += count2(red, r) * count2(blue, b) * count2(green, size - r - b);
+    }
+  }
+  return [`\u6709 ${red} \u4E2A\u7EA2\u7403\u3001${blue} \u4E2A\u84DD\u7403\u3001${green} \u4E2A\u7EFF\u7403\uFF0C\u6BCF\u4E2A\u7403\u7F16\u53F7\u4E0D\u540C\u3002\u4ECE\u4E2D\u4E0D\u653E\u56DE\u5730\u9009 ${size} \u4E2A\uFF0C\u81F3\u5C11 ${limit} \u4E2A\u7EA2\u7403\u4E14\u81F3\u5C11 1 \u4E2A\u84DD\u7403\uFF0C\u4E0D\u8BA1\u987A\u5E8F\u3002\u5171\u6709\u591A\u5C11\u79CD\u9009\u6CD5\uFF1F\u53EA\u8F93\u51FA\u5341\u8FDB\u5236\u6574\u6570\u3002`, String(ways)];
+}
+function spatial(depth) {
+  const size = 4 + depth;
+  const cells = shuffle(Array.from({ length: size * size }, (_, i) => i)).slice(0, 3 + Math.floor(depth / 2));
+  let points = cells.map((cell) => [Math.floor(cell / size) + 1, cell % size + 1]);
+  const format = (pairs) => pairs.map((pair) => pair.join(",")).join(";");
+  const start = format(points);
+  const operations = ["\u987A\u65F6\u9488\u65CB\u8F6C90\u5EA6", "\u5DE6\u53F3\u7FFB\u8F6C", "\u6CBF\u5DE6\u4E0A\u5230\u53F3\u4E0B\u7684\u5BF9\u89D2\u7EBF\u7FFB\u8F6C", "\u9006\u65F6\u9488\u65CB\u8F6C90\u5EA6"];
+  const moves = [];
+  for (let i = 0; i < 2 + Math.floor(depth / 2); i++) {
+    const choices = i % 2 ? [operations[1], operations[2]] : [operations[0], operations[3]];
+    moves.push(choices[integer(0, 1)]);
+  }
+  for (const move of moves) {
+    points = points.map(([r, c]) => {
+      if (move === operations[0]) return [c, size + 1 - r];
+      if (move === operations[1]) return [r, size + 1 - c];
+      if (move === operations[2]) return [c, r];
+      return [size + 1 - c, r];
+    });
+  }
+  return [`${size}\xD7${size} \u65B9\u683C\u4E2D\uFF0C\u4ECE\u5DE6\u4E0A\u89D2\u5F00\u59CB\uFF0C\u884C\u5411\u4E0B\u3001\u5217\u5411\u53F3\uFF0C\u5747\u4ECE1\u7F16\u53F7\u3002\u6807\u8BB0\u4F9D\u6B21\u5728 ${start}\uFF08\u884C,\u5217\uFF09\u3002\u5BF9\u6574\u5F20\u65B9\u683C\u4F9D\u6B21\u8FDB\u884C${moves.join("\u3001")}\u3002\u6309\u539F\u6807\u8BB0\u987A\u5E8F\u53EA\u8F93\u51FA\u53D8\u6362\u540E\u7684\u5750\u6807\uFF0C\u7528\u82F1\u6587\u9017\u53F7\u5206\u9694\u884C\u5217\u3001\u82F1\u6587\u5206\u53F7\u5206\u9694\u5404\u70B9\uFF0C\u4E0D\u52A0\u7A7A\u683C\u6216\u62EC\u53F7\u3002`, format(points)];
+}
+function pattern(depth) {
+  const a = integer(2, 5 + depth), b = integer(2, 8 + depth), gap = integer(1, 5);
+  const rule = integer(0, 2);
+  const f = (x2, y2) => [x2 * a + y2 * b, x2 * y2 + a * x2 + b, x2 * x2 + a * y2 + b][rule];
+  const x = integer(2, 9), y = integer(3, 10);
+  const pairs = [[x, y], [x + 1, y], [x + 2, y], [x, y + 1], [x + 1, y + 1], [x + gap + 2, y + gap]];
+  const last = pairs.pop();
+  const examples = shuffle(pairs).map(([u, v]) => `(${u},${v})\u2192${f(u, v)}`);
+  return [`\u4E00\u53F0\u673A\u5668\u628A (x,y) \u6620\u5C04\u6210\u6574\u6570\uFF0C\u89C4\u5219\u662F ax+by\u3001xy+ax+b\u3001x\xB2+ay+b \u4E09\u8005\u4E4B\u4E00\uFF0Ca \u548C b \u662F\u56FA\u5B9A\u6B63\u6574\u6570\u3002\u5DF2\u77E5 ${examples.join("\uFF0C")}\u3002\u6C42 (${last.join(",")}) \u7684\u8F93\u51FA\uFF0C\u53EA\u8F93\u51FA\u6574\u6570\u3002`, String(f(...last))];
+}
+function tracking(depth) {
+  const cards = shuffle("123456789").slice(0, 5 + Math.floor(depth / 2));
+  const initial = cards.join("");
+  const actions = [];
+  for (let i = 0; i < 4 + depth; i++) {
+    const from = integer(0, cards.length - 2), to = integer(from + 1, cards.length - 1);
+    if (i % 3 === 0) {
+      cards.splice(from, to - from + 1, ...cards.slice(from, to + 1).reverse());
+      actions.push(`\u7FFB\u8F6C\u7B2C${from + 1}\u81F3${to + 1}\u4F4D\uFF08\u542B\u4E24\u7AEF\uFF09`);
+    } else if (i % 3 === 1) {
+      cards.unshift(cards.splice(to, 1)[0]);
+      actions.push(`\u5C06\u7B2C${to + 1}\u4F4D\u62BD\u51FA\u653E\u5230\u6700\u524D`);
+    } else {
+      [cards[from], cards[to]] = [cards[to], cards[from]];
+      actions.push(`\u4EA4\u6362\u7B2C${from + 1}\u4F4D\u4E0E\u7B2C${to + 1}\u4F4D`);
+    }
+  }
+  return [`\u521D\u59CB\u6570\u5B57\u4E32\u4E3A ${initial}\u3002\u6BCF\u6B65\u6309\u5F53\u524D\u4E32\u4ECE\u5DE6\u5230\u53F3\u91CD\u65B0\u4ECE1\u7F16\u53F7\u3002\u4F9D\u6B21${actions.join("\uFF1B")}\u3002\u53EA\u8F93\u51FA\u6700\u7EC8\u6570\u5B57\u4E32\u3002`, cards.join("")];
+}
+function instructions(depth) {
+  const alphabet = shuffle("ABCDEFGHJKLMNPQRSTUVWXYZ").slice(0, 6 + depth);
+  const modulus = integer(3, 6);
+  const residue = integer(0, modulus - 1);
+  const numbers = shuffle(Array.from({ length: 80 }, (_, i) => i + 10)).slice(0, alphabet.length);
+  const pairs = alphabet.map((letter, i) => [letter, numbers[i]]);
+  const descending = Boolean(integer(0, 1));
+  const separator = shuffle(["/", "-", "|"])[0];
+  const answer = pairs.filter(([, n]) => n % modulus !== residue).sort((a, b) => descending ? b[1] - a[1] : a[1] - b[1]).map(([ch], i) => i % 2 ? ch.toLowerCase() : ch).join(separator);
+  return [`\u7ED9\u5B9A ${pairs.map((p) => p.join(":")).join("\uFF0C")}\u3002\u5220\u9664\u6570\u5B57\u9664\u4EE5 ${modulus} \u4F59 ${residue} \u7684\u9879\uFF0C\u6309\u6570\u5B57${descending ? "\u964D" : "\u5347"}\u5E8F\u6392\u5217\u3002\u53EA\u8F93\u51FA\u6392\u5E8F\u540E\u7684\u5B57\u6BCD\uFF0C\u7B2C1\u30013\u30015\u7B49\u5947\u6570\u4F4D\u7528\u5927\u5199\uFF0C\u5076\u6570\u4F4D\u7528\u5C0F\u5199\uFF0C\u7528\u82F1\u6587\u5B57\u7B26 ${separator} \u8FDE\u63A5\uFF0C\u4E0D\u52A0\u7A7A\u683C\u3002\u82E5\u65E0\u5269\u4F59\u9879\u5219\u53EA\u8F93\u51FA EMPTY\u3002`, answer || "EMPTY"];
+}
+var generators = [ordering, combinations, spatial, pattern, tracking, instructions];
+function createPaper(size) {
+  if (!levels.has(size)) throw new Error("\u8BF7\u9009\u62E9 6\u300118 \u6216 36 \u9898");
+  const questions = [];
+  const prompts = /* @__PURE__ */ new Set();
+  for (let attempts = 0; questions.length < size; attempts++) {
+    if (attempts > size * 4) throw new Error("\u65E0\u6CD5\u751F\u6210\u8DB3\u591F\u7684\u4E0D\u540C\u9898\u76EE\uFF0C\u8BF7\u91CD\u8BD5");
+    const i = questions.length;
+    const axis = i % dimensions.length;
+    const depth = Math.floor(i / dimensions.length);
+    const [prompt, answer] = generators[axis](depth);
+    if (prompts.has(prompt)) continue;
+    prompts.add(prompt);
+    questions.push({ axis, prompt, answer });
+  }
+  return questions;
+}
+function gradeAnswer(question, text3) {
+  const answer = text3.trim();
+  if (question.axis === 5) return answer === question.answer;
+  return answer.normalize("NFKC").replace(/\s*([,;])\s*/g, "$1") === question.answer;
+}
+function intelligenceScore(questions, answers) {
+  const axes = dimensions.map(() => ({ correct: 0, answered: 0, total: 0 }));
+  let correct = 0, answered = 0, totalMs = 0, tokens = 0;
+  questions.forEach(({ axis }, index) => {
+    const bucket = axes[axis];
+    bucket.total++;
+    const response = answers[index];
+    if (!response || response.error) return;
+    answered++;
+    bucket.answered++;
+    totalMs += response.ms;
+    if (tokens !== null) tokens = response.tokens == null ? null : tokens + response.tokens;
+    if (response.correct) {
+      correct++;
+      bucket.correct++;
+    }
+  });
+  const complete = answered === questions.length;
+  return {
+    axes,
+    correct,
+    answered,
+    score: complete ? 100 * correct / questions.length : null,
+    averageMs: answered ? totalMs / answered : null,
+    tokens: answered ? tokens : null
+  };
+}
+
+// magpie/intelligence-runner.mjs
+async function runIntelligence({ configs, questions }, emit, request, signal) {
+  emit({ type: "start", questions });
+  const timedRequest = (url, options) => request(url, { ...options, timeoutMs: 18e4 });
+  await Promise.all(configs.map(async (config) => {
+    for (const [index, question] of questions.entries()) {
+      if (signal.aborted) return;
+      const id = config.id;
+      await runComparison({ configs: [config], prompt: question.prompt }, (event) => {
+        if (signal.aborted || event.type !== "result") return;
+        const { text: text3, usage, totalMs, wire, error } = event.result;
+        const response = { ms: totalMs, tokens: resultTokenCount(usage), wire };
+        if (error) response.error = error;
+        else {
+          response.correct = gradeAnswer(question, text3);
+          response.text = text3.slice(0, 2048);
+          if (text3.length > 2048) response.truncated = true;
+        }
+        emit({ type: "answer", id, index, response });
+      }, timedRequest, signal);
+    }
+  }));
+  if (!signal.aborted) emit({ type: "complete" });
+}
+
 // magpie/sidebar-width.js
 var widthKey = "apicheck.sidebarWidth.v1";
 var minimum = 192;
@@ -4709,7 +4886,6 @@ function gatewayEvent(event) {
   if (event.type === "complete") return gatewayReport(event);
   return event;
 }
-var gatewayChecks = AUDIT_CHECKS.map((item) => item.id === "auth-boundary" ? { ...item, title: "\u672C\u673A\u7F51\u5173\u9274\u6743", weight: 0, description: scope } : item);
 
 // magpie/fingerprint-match.js
 function requestedCandidate(model, candidates = []) {
@@ -4719,7 +4895,7 @@ function requestedCandidate(model, candidates = []) {
 }
 
 // magpie/ranking.mjs
-var rankingKinds = ["pelican", "candy", "audit", "fingerprint"];
+var rankingKinds = ["pelican", "candy", "audit", "intelligence", "fingerprint"];
 var benchmarks = {
   candy: { ms: 1e4, tokens: 1e3 },
   audit: { ms: 5e3, tokens: 500 },
@@ -4758,6 +4934,11 @@ function auditBaseline(item) {
   };
 }
 function evaluate2(run, item) {
+  if (run.kind === "intelligence") {
+    const { score: score2, averageMs, tokens: tokens2 } = intelligenceScore(run.questions, item.answers);
+    if (score2 === null) return { label: run.pending && !item.state ? "\u6D4B\u8BD5\u4E2D" : "\u672A\u5B8C\u6210" };
+    return { score: score2, quality: score2, ms: averageMs, tokens: tokens2 };
+  }
   if (!item.state && !item.summary) return { label: run.pending ? "\u6D4B\u8BD5\u4E2D" : "\u672A\u5B8C\u6210" };
   if (run.kind === "pelican") {
     if (!canRateDrawing(item)) return { label: "\u672A\u5B8C\u6210" };
@@ -4845,7 +5026,7 @@ function summarizeRanking(entries, historical) {
 
 // magpie/timeline.mjs
 var pageSize = 16;
-var validId = /^\d{13}-[a-f0-9-]{36}(?:-(candy|pelican|audit|fingerprint))?$/;
+var validId = /^\d{13}-[a-f0-9-]{36}(?:-(candy|pelican|audit|intelligence|fingerprint))?$/;
 var kindOf = (benchmark) => benchmark === SVG_BENCHMARK.id ? "pelican" : "candy";
 var redact = (value) => String(value || "").replace(/https:\/\/magpie\.local(?:\/acct-[a-f0-9]{24})?|via-host|Bearer\s+[\w.+-]+|sk-[\w.-]{8,}/gi, "[\u5DF2\u9690\u85CF]");
 function target(model, id, effort) {
@@ -4952,7 +5133,8 @@ function summary(run) {
     interrupted,
     error,
     custom: Boolean(run.prompt),
-    targets: run.targets.map(({ model, account, paused, state, label, summary: summary2, candidates }) => ({
+    size: run.questions?.length,
+    targets: run.targets.map(({ model, account, paused, state, label, summary: summary2, candidates, answers }) => ({
       model,
       account,
       paused,
@@ -4960,7 +5142,8 @@ function summary(run) {
       label,
       score: summary2?.overallScore,
       level: summary2?.level,
-      top: candidates?.[0]
+      top: candidates?.[0],
+      correct: answers?.filter((a) => a?.correct).length
     }))
   };
 }
@@ -4973,6 +5156,14 @@ function capture(run, configs) {
       case "start":
         if (event.date) run.bankDate = event.date;
         break;
+      case "answer": {
+        item.answers[event.index] = event.response;
+        if (item.answers.length === run.questions.length) {
+          const { score: score2 } = intelligenceScore(run.questions, item.answers);
+          item.state = score2 === null ? "error" : "scored";
+        }
+        break;
+      }
       case "check": {
         const check = sanitizeAuditCheck(event.check, redact);
         if (check) (single.checks ??= []).push(check);
@@ -5045,9 +5236,10 @@ function createTimeline(stateDir, readState) {
     }
   }
   async function detail(id) {
-    if (!validId.test(id) || active.has(id)) throw new Error("\u6D4B\u8BD5\u8BB0\u5F55\u4E0D\u53EF\u7528");
+    if (typeof id !== "string" || !validId.test(id) || active.has(id)) throw new Error("\u6D4B\u8BD5\u8BB0\u5F55\u4E0D\u53EF\u7528");
     const run = JSON.parse(await readFile4(path(id), "utf8"));
     if (run.id !== id || !Number.isFinite(run.at) || !rankingKinds.includes(run.kind) || !Array.isArray(run.targets) || !run.targets.length || run.targets.some((t) => typeof t?.model !== "string" || !t.model)) throw new Error("\u6D4B\u8BD5\u8BB0\u5F55\u683C\u5F0F\u65E0\u6548");
+    if (run.kind === "intelligence" && (!Array.isArray(run.questions) || !levels.has(run.questions.length) || run.questions.some((q, i) => q?.axis !== i % dimensions.length || typeof q.prompt !== "string" || !q.prompt || typeof q.answer !== "string") || run.targets.some((t) => !Array.isArray(t.answers) || t.answers.length > run.questions.length))) throw new Error("\u667A\u529B\u6D4B\u8BD5\u8BB0\u5F55\u683C\u5F0F\u65E0\u6548");
     return run;
   }
   const legacyKinds = /* @__PURE__ */ new Map();
@@ -5150,6 +5342,10 @@ function createTimeline(stateDir, readState) {
       wire,
       temperature
     })) };
+    if (kind === "intelligence") {
+      run.questions = body.questions;
+      for (const item of run.targets) item.answers = [];
+    }
     if (kind === "candy" || kind === "pelican") {
       const base = kind === "pelican" ? SVG_BENCHMARK : BENCHMARK;
       if (body.prompt && body.prompt !== base.prompt) run.prompt = body.prompt;
@@ -5286,8 +5482,9 @@ function streamEvents(run, input, requester, signal, history) {
     async start(sink) {
       const emit = (event) => {
         if (combined.aborted) return;
+        if (event.type === "answer" && event.response.error) event.response.error = redact(event.response.error);
         history?.capture(event);
-        if (event.type === "result" && history) event.runId = history.id;
+        if ((event.type === "result" || event.type === "start" && event.questions) && history) event.runId = history.id;
         sink.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
       };
       combined.addEventListener("abort", stop, { once: true });
@@ -5407,15 +5604,16 @@ function createService({ port: port2, uiDir, stateDir, downloads, requester, mar
         return reply({ ok: true });
       }
       if (path === "/api/export") {
-        if (!["audit", "compare"].includes(body.kind) || !body.report || typeof body.report !== "object") throw new Error("\u65E0\u6548\u7684\u62A5\u544A");
+        if (!["audit", "compare", "intelligence"].includes(body.kind) || !body.report || typeof body.report !== "object") throw new Error("\u65E0\u6548\u7684\u62A5\u544A");
         const filename = `\u7389\u8861-${body.kind}-${Date.now()}.json`;
         await writeFile3(join5(downloads, filename), JSON.stringify(body.report, null, 2), { flag: "wx", mode: 384 });
         return reply({ filename });
       }
       const audit = path === "/api/audit";
       const fingerprint2 = path === "/api/fingerprint";
-      if (!audit && !fingerprint2 && path !== "/api/compare") return reply({ error: "\u627E\u4E0D\u5230\u63A5\u53E3" }, 404);
-      const task = !audit && !fingerprint2 ? resolveTask(body) : null;
+      const intelligence = path === "/api/intelligence";
+      if (!audit && !fingerprint2 && !intelligence && path !== "/api/compare") return reply({ error: "\u627E\u4E0D\u5230\u63A5\u53E3" }, 404);
+      const task = path === "/api/compare" ? resolveTask(body) : null;
       if (task) body.prompt = body.prompt.trim();
       const targets = audit ? [body] : body.configs;
       if (!Array.isArray(targets) || !targets.length || targets.length > 8) throw new Error("\u8BF7\u9009\u62E9 1 \u81F3 8 \u4E2A\u6D4B\u8BD5\u76EE\u6807");
@@ -5432,6 +5630,20 @@ function createService({ port: port2, uiDir, stateDir, downloads, requester, mar
         }
       }
       const configs = targets.map((c) => modelConfig(c, routes));
+      const requestTarget = taskRequester(scopedRequester(requester, routes), task, body.prompt);
+      if (intelligence) {
+        let questions;
+        if (body.paperId !== void 0) {
+          const previous = await timeline.detail(body.paperId);
+          if (previous.kind !== "intelligence") throw new Error("\u65E0\u6CD5\u8BFB\u53D6\u539F\u8BD5\u5377");
+          questions = previous.questions;
+        } else questions = createPaper(body.size);
+        const input2 = { questions, configs: validateCompareInput({ configs, prompt: questions[0].prompt }).configs };
+        const history2 = await timeline.begin("intelligence", input2.configs, { questions }, routes);
+        return new Response(streamEvents(runIntelligence, input2, requestTarget, request.signal, history2), {
+          headers: { ...cors, "content-type": "application/x-ndjson; charset=utf-8" }
+        });
+      }
       let input = audit ? configs[0] : { ...body, configs };
       const validated = audit ? [{ ...validateAuditConfig(input), id: input.id }] : validateCompareInput(fingerprint2 ? { prompt: BENCHMARKS[0].prompt, configs } : input).configs;
       if (fingerprint2) input = { configs: validated };
@@ -5449,7 +5661,6 @@ function createService({ port: port2, uiDir, stateDir, downloads, requester, mar
           return response;
         }, signal);
       } : fingerprint2 ? runFingerprint : runComparison;
-      const requestTarget = taskRequester(scopedRequester(requester, routes), task, body.prompt);
       return new Response(streamEvents(run, input, requestTarget, request.signal, history), {
         headers: { ...cors, "content-type": "application/x-ndjson; charset=utf-8" }
       });

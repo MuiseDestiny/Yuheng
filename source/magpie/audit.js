@@ -1,5 +1,4 @@
 import { computeSummary } from "../src/core.mjs";
-import { AUDIT_CHECKS } from "../public/audit-view.js";
 
 // On loopback Magpie uses the key to name the calling agent. Only an
 // upstream-facing client could assess the supplier's credential boundary.
@@ -32,13 +31,4 @@ export function gatewayEvent(event) {
   if (event.type === "check") return { ...event, check:localCheck(event.check) };
   if (event.type === "complete") return gatewayReport(event);
   return event;
-}
-
-export const gatewayChecks = AUDIT_CHECKS.map(item => item.id === "auth-boundary"
-  ? {...item,title:"本机网关鉴权",weight:0,description:scope} : item);
-
-export function coverageNote(report, original) {
-  const s = report.summary;
-  const old = original !== report ? " · 旧版 " + original.summary.overallScore + " 分" : "";
-  return "适用项 " + s.rawOverallScore + " / " + s.totalScoreWeight + " · 覆盖 " + s.scoreCoverage + "%" + old;
 }

@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, rename, stat, writeFile } from "node
 import { join } from "node:path";
 import { BENCHMARK, SVG_BENCHMARK, benchmarkForPrompt } from "../public/benchmark.js";
 import { taskVerdict } from "./prompts.js";
+import { dimensions, levels, intelligenceScore } from "./intelligence.js";
 import { normalizeHistory } from "../public/answer-history.js";
 import { normalizeMeasurements } from "../public/measurement-store.js";
 import { restoreResultSnapshot } from "../public/result-state.js";
@@ -12,9 +13,9 @@ import { readUsage } from "../public/usage-metrics.js";
 import { buildRanking, canRateDrawing, rankingEntries, rankingKinds } from "./ranking.mjs";
 
 const pageSize = 16;
-const validId = /^\d{13}-[a-f0-9-]{36}(?:-(candy|pelican|audit|fingerprint))?$/;
+const validId = /^\d{13}-[a-f0-9-]{36}(?:-(candy|pelican|audit|intelligence|fingerprint))?$/;
 const kindOf = benchmark => benchmark === SVG_BENCHMARK.id ? "pelican" : "candy";
-const redact = value => String(value || "").replace(/https:\/\/magpie\.local(?:\/acct-[a-f0-9]{24})?|via-host|Bearer\s+[\w.+-]+|sk-[\w.-]{8,}/gi, "[已隐藏]");
+export const redact = value => String(value || "").replace(/https:\/\/magpie\.local(?:\/acct-[a-f0-9]{24})?|via-host|Bearer\s+[\w.+-]+|sk-[\w.-]{8,}/gi, "[已隐藏]");
 
 // Keep only the opaque local reference. Resolve the masked label from the current
 // directory when viewing a record, never persist labels, pins or request configs.
@@ -103,8 +104,10 @@ export function legacyRuns(state) {
 function summary(run) {
   const { id, at, kind, round, rounds, conversation, compact, stopped, interrupted, error } = run;
   return { id, at, kind, round, rounds, conversation, compact, stopped, interrupted, error, custom:Boolean(run.prompt),
-    targets:run.targets.map(({ model, account, paused, state, label, summary, candidates }) => ({
+    size:run.questions?.length,
+    targets:run.targets.map(({ model, account, paused, state, label, summary, candidates, answers }) => ({
       model, account, paused, state, label, score:summary?.overallScore, level:summary?.level, top:candidates?.[0],
+      correct:answers?.filter(a=>a?.correct).length,
     })) };
 }
 
@@ -117,6 +120,14 @@ function capture(run, configs) {
       case "start":
         if (event.date) run.bankDate = event.date;
         break;
+      case "answer": {
+        item.answers[event.index] = event.response;
+        if (item.answers.length === run.questions.length) {
+          const {score} = intelligenceScore(run.questions,item.answers);
+          item.state = score === null ? "error" : "scored";
+        }
+        break;
+      }
       case "check": {
         const check = sanitizeAuditCheck(event.check, redact);
         if (check) (single.checks ??= []).push(check);
@@ -184,10 +195,13 @@ export function createTimeline(stateDir, readState) {
     catch { warning = "上次的记录导入失败，请检查本机存储空间和权限。"; }
   }
   async function detail(id) {
-    if (!validId.test(id) || active.has(id)) throw new Error("测试记录不可用");
+    if (typeof id !== "string" || !validId.test(id) || active.has(id)) throw new Error("测试记录不可用");
     const run = JSON.parse(await readFile(path(id),"utf8"));
     if (run.id !== id || !Number.isFinite(run.at) || !rankingKinds.includes(run.kind)
       || !Array.isArray(run.targets) || !run.targets.length || run.targets.some(t => typeof t?.model !== "string" || !t.model)) throw new Error("测试记录格式无效");
+    if (run.kind === "intelligence" && (!Array.isArray(run.questions) || !levels.has(run.questions.length)
+      || run.questions.some((q,i)=>q?.axis !== i % dimensions.length || typeof q.prompt !== "string" || !q.prompt || typeof q.answer !== "string")
+      || run.targets.some(t=>!Array.isArray(t.answers) || t.answers.length > run.questions.length))) throw new Error("智力测试记录格式无效");
     return run;
   }
   const legacyKinds = new Map();
@@ -277,6 +291,10 @@ export function createTimeline(stateDir, readState) {
     const run = { id:makeId(at,kind), at, kind, targets:configs.map(({model,id,reasoningEffort,wire,temperature}) => ({
       ...target(model,id,reasoningEffort), paused:routes.get(id)?.enabled === false, wire, temperature,
     })) };
+    if (kind === "intelligence") {
+      run.questions = body.questions;
+      for (const item of run.targets) item.answers = [];
+    }
     if (kind === "candy" || kind === "pelican") {
       const base = kind === "pelican" ? SVG_BENCHMARK : BENCHMARK;
       if (body.prompt && body.prompt !== base.prompt) run.prompt = body.prompt;

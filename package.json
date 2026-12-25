@@ -3,7 +3,7 @@
   "version": "1.2.0",
   "private": true,
   "type": "module",
-  "description": "玉衡 Yuheng｜Magpie 大模型测试插件，支持模型对比、API 测速、模型指纹检测和中转站接口体检。跨供应商和账号比较 GPT、Claude、Gemini 的推理、SVG 绘图、首字延迟和 Token 用量。LLM benchmark and model comparison for Magpie with API latency, throughput and model fingerprinting.",
+  "description": "玉衡 Yuheng｜Magpie 大模型测试插件，支持模型对比、API 测速、模型指纹检测和六维智力测试。跨供应商和账号比较 GPT、Claude、Gemini 的推理、SVG 绘图、首字延迟和 Token 用量。LLM benchmark and model comparison for Magpie with API latency, throughput and model fingerprinting.",
   "keywords": [
     "magpie",
     "magpie-page",
@@ -27,8 +27,8 @@
   "magpie": {
     "name": "玉衡",
     "summary": {
-      "zh": "大模型测试与模型对比。用鹈鹕测试评估 SVG 绘图，用糖果测试比较推理表现。支持 GPT、Claude、Gemini 多账号 API 测速、中转站接口体检和模型指纹检测。",
-      "en": "LLM benchmark and model comparison for GPT, Claude and Gemini across providers and accounts. Test reasoning and SVG drawing, measure API latency and output speed, and check API compatibility and model fingerprints."
+      "zh": "大模型测试与模型对比。用鹈鹕测试评估 SVG 绘图，用糖果测试比较推理表现。支持 GPT、Claude、Gemini 多账号 API 测速、智力测试雷达图对比和模型指纹检测。",
+      "en": "LLM benchmark and model comparison for GPT, Claude and Gemini across providers and accounts. Test reasoning and SVG drawing, measure API latency and output speed, compare six reasoning skills on a radar chart, and check model fingerprints."
     },
     "page": {
       "title": "Yuheng",

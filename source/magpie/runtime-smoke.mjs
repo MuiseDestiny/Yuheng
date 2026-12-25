@@ -105,6 +105,13 @@ try {
   const rated = await post("/api/drawing-rating",{id:art.runId,index:0,stars:4});
   assert.equal(rated.status,200);
   assert.equal((await board("pelican")).history[0].score,4);
+  const quiz = await post("/api/intelligence",{size:6,configs:body.configs});
+  assert.equal(quiz.status,200);
+  const quizEvents = (await quiz.text()).trim().split("\n").map(JSON.parse);
+  assert.equal(quizEvents[0].questions.length,6);
+  assert.equal(quizEvents.filter(e=>e.type==="answer" && !e.response.error).length,6);
+  assert.equal(quizEvents.at(-1).type,"complete");
+  assert.equal((await board("intelligence")).history[0].count,1);
   console.log("Bun entry, duplicate startup, models, cancellation, retry, SSE, timeline and ranking passed");
 } finally {
   mock.stop(true);

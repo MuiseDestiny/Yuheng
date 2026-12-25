@@ -2,7 +2,7 @@
 // This isolated browser fixture makes no real model or network calls.
 import { numericFixture } from "./fixture.mjs";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createService } from "./service.mjs";
@@ -17,7 +17,8 @@ const fixtures = ["alpha/gpt-demo", "beta/claude-example", "gamma/gemini-demo", 
 const fingerprints = [];
 const benchmarkCalls = [];
 const temperatures = [];
-let waitForBenchmark, waitForAudit;
+let waitForBenchmark, waitForIntelligence;
+const intelligenceCalls = [];
 let pausedPin = "paused";
 const transport = async (address, init) => {
   if (address.endsWith("/models")) return Response.json({ data: fixtures.map(id => ({id})) });
@@ -27,9 +28,21 @@ const transport = async (address, init) => {
     {provider:"beta",kind:"key",pin:"beta",on:true,label:"研究组",models:["claude-example"]},
   ]});
   const body = JSON.parse(init.body);
-  if (!body.stream) {
-    if (waitForAudit) await waitForAudit.promise;
-    return Response.json({ error: { message: "Mock unavailable" } }, { status: 401 });
+  if (!body.stream) return Response.json({ error: { message: "Mock unavailable" } }, { status: 401 });
+  const prompt = body.input ?? body.messages?.[0].content;
+  if (typeof prompt === "string" && /^(将 |有 |[0-9]+×|一台机器|初始数字串|给定 )/.test(prompt)) {
+    intelligenceCalls.push({model:body.model,prompt});
+    if (waitForIntelligence) await waitForIntelligence.promise;
+    // Solve from the isolated fixture's local answer key, never from the outgoing payload.
+    const files = await readdir(join(dir,"timeline"));
+    const file = files.filter(f=>f.endsWith("-intelligence.json")).sort().at(-1);
+    const {questions} = JSON.parse(await readFile(join(dir,"timeline",file),"utf8"));
+    const question = questions.find(q=>q.prompt === prompt);
+    const wrong = body.model === fixtures[0] ? [2,5] : [0,3,4];
+    const text = wrong.includes(question.axis) ? "错答" : question.answer;
+    const usage = {input_tokens:120,output_tokens:8,total_tokens:128};
+    if (address.endsWith("/messages")) return Response.json({type:"message",content:[{type:"text",text}],usage});
+    return Response.json({object:"response",id:"mock",output_text:text,usage});
   }
   if (Array.isArray(body.input)) fingerprints.push(init.headers["x-magpie-account"]);
   else {
@@ -66,6 +79,10 @@ await page.addInitScript(() => {
   const timer = window.setTimeout;
   window.setTimeout = (fn,ms,...args) => timer(fn,ms === 12000 ? 50 : ms===6000 && window.fastUndo ? 400 : ms,...args);
   window.fetch = async (url, init) => {
+    if (url.pathname === "/api/intelligence" && window.pauseQuiz) {
+      window.pauseQuiz = false;
+      return new Promise((resolve,reject)=>init.signal.addEventListener("abort",()=>reject(init.signal.reason),{once:true}));
+    }
     if (url.pathname==="/api/state" && init?.method==="POST" && window.failedSaves>0) {
       window.failedSaves--;
       throw new TypeError("Load failed");
@@ -416,11 +433,9 @@ async function screenshot(name){
     if (["left","right","top","bottom"].some(edge=>Math.abs(tile[edge]-selectedScope[edge])>1)) invalid.push("scope-indicator");
     if (!refresh?.width || refresh.top-sidebar.top > 16 || refresh.right>scope.left) invalid.push("refresh");
     if (!filter.width || filter.right>refresh.left || Math.abs(filter.y-refresh.y)>1) invalid.push("filter");
-    if (b.dataset.mode === "audit") {
-      if (batch.width || filter.left-sidebar.left>16) invalid.push("audit toolbar");
-    } else if (!batch?.width || batch.left-sidebar.left>16 || batch.right>filter.left || Math.abs(batch.y-refresh.y)>1) invalid.push("batch");
+    if (!batch?.width || batch.left-sidebar.left>16 || batch.right>filter.left || Math.abs(batch.y-refresh.y)>1) invalid.push("batch");
     if (b.querySelector(".sidebar-footer, #modelCount, #modelsHeading") || scope.right>sidebar.right-4) invalid.push("model toolbar");
-    for (const row of b.querySelectorAll(".test-row,.fp-card,.result-metrics,.result-metrics > div,.fp-match,.fp-ranking li,.rank-body,.drawing-meta,.model-ranking")) {
+    for (const row of b.querySelectorAll(".test-row,.fp-card,.result-metrics,.result-metrics > div,.fp-match,.fp-ranking li,.rank-body,.drawing-meta,.model-ranking,.iq-panel,.iq-entry,.iq-question")) {
       if (row.clientWidth && row.scrollWidth>row.clientWidth+1) invalid.push(row.className || row.tagName);
     }
     for (const heading of b.querySelectorAll(".svg-result-heading")) {
@@ -480,7 +495,8 @@ try {
   assert.equal(await batchButton.getAttribute("title"),"批量设置");
   assert.equal(await batchButton.locator('svg use[href="#settings-2"]').count(),1);
   assert.deepEqual(await $(".model-tools button").evaluateAll(nodes=>nodes.map(n=>n.id)),["batchSettings","modelFilter","refresh"]);
-  assert.deepEqual(await $(".mode-switch strong").allTextContents(),["鹈鹕测试","糖果测试","接口体检","指纹测试"]);
+  assert.deepEqual(await $(".mode-switch strong").allTextContents(),["鹈鹕测试","糖果测试","智力测试","指纹测试"]);
+  assert.equal(await $("#auditView,#modeAudit,#auditStart").count(),0);
   assert.equal(await $("#themeButton,#benchmarkSelect,.benchmark-control").count(),0);
   assert.equal(await $("html").getAttribute("data-theme"),"light");
   await $(".sidebar-divider[aria-valuenow]").waitFor();
@@ -911,20 +927,26 @@ try {
   await $(".fp-match").click();
   await waitForDisclosures();
   await page.setViewportSize({width:847,height:542});
-  await $("label[for=modeAudit]").click();
-  assert.ok(await undoNotice.isHidden());
-  assert.match(await $(".audit-target").textContent(),/已停用/);
-  await checkProviderLogo($(".audit-target-info"));
+  await $("label[for=modeIntelligence]").click();
   await selectedView.click();
-  assert.equal(await $(".sidebar input[type=radio]:visible").count(),1);
+  assert.equal(await $(".model-choice input[type=checkbox]:checked").count(),1);
   assert.ok(await paused.isVisible());
+  assert.match(await $(".iq-setup").innerText(),/含 1 个停用账号/);
   await allView.click();
-  assert.equal(await $("#auditConfig").count(),0);
-  assert.equal(await $(".sidebar input[type=radio]:checked").count(),1);
+  await $(".iq-levels label").nth(1).click();
+  assert.match(await $(".iq-setup").innerText(),/18 次请求/);
+  await $(".iq-levels label").last().click();
+  assert.match(await $(".iq-setup").innerText(),/36 次请求/);
+  await $(".iq-levels label").first().click();
+  await screenshot("intelligence-empty");
+  await $("body").evaluate(()=>{window.pauseQuiz=true;});
+  await $("#intelligenceStart").click();
+  await $('#intelligenceStart[data-stopping="true"]').waitFor();
+  await page.keyboard.press("Escape");
+  await $(".iq-status").getByText(/已停止/).waitFor();
+  assert.equal(await $(".mode-switch input:disabled").count(),0);
+  assert.equal(intelligenceCalls.length,0);
   await $(".model-search").fill("-");
-  await $(".model-choice:not(.account-choice) input").nth(1).check();
-  assert.match(await $(".audit-target").textContent(),/beta\//);
-  assert.equal(await $(".audit-target-info .provider-icon use").getAttribute("href"), "#server");
   await $("label[for=modeCandy]").click();
   assert.ok(await paused.isChecked());
   await paused.uncheck();
@@ -944,8 +966,8 @@ try {
   await $(".model-search").fill("beta");
   assert.equal(await $(".model-choice:visible").count(),2);
   await single.locator("input").check();
-  await $("label[for=modeAudit]").click();
-  assert.match(await $(".audit-target").textContent(),/beta\//);
+  await $("label[for=modeIntelligence]").click();
+  assert.match(await $(".iq-setup").innerText(),/1 个目标 · 预计 6 次请求/);
   await $("label[for=modeCandy]").click();
   await $(".model-search").fill("自动分配");
   await $(".model-checkbox input").first().check();
@@ -1294,38 +1316,44 @@ try {
   await secondStars.locator('[aria-pressed="true"][aria-label="3 星"]').waitFor();
   await page.setViewportSize({width:360,height:670});
   await screenshot("narrow");
-  await $("label[for=modeAudit]").click();
-  await screenshot("audit-small");
-  await page.setViewportSize({width:847,height:542});
-  assert.match(await $(".audit-target").textContent(),/beta\//);
-  await $(".model-search").fill("自动分配");
-  await sameModel.check();
-  await $(".model-search").fill("");
-  assert.match(await $(".audit-target").textContent(),/alpha\//);
-  waitForAudit = Promise.withResolvers();
-  await checkButtonHover("#auditStart");
-  const auditing = await $(".audit-target").textContent();
-  await $("#auditStart").click();
+  await $("label[for=modeIntelligence]").click();
+  await screenshot("intelligence-small");
+  await page.setViewportSize({width:847,height:620});
+  assert.match(await $(".iq-setup").innerText(),/12 次请求/);
+  waitForIntelligence = Promise.withResolvers();
+  await checkButtonHover("#intelligenceStart");
+  await $("#intelligenceStart").press("Control+Enter");
   await $('.sidebar[data-running="true"]').waitFor();
-  assert.equal(await $(".grade-progress").evaluate(circle=>getComputedStyle(circle).strokeLinecap),"round");
-  await $("#auditGrade").evaluate(ring=>ring.style.setProperty("--score","72"));
-  await $(".grade-progress").evaluate(async arc=>{
-    await Promise.all(arc.parentNode.parentNode.getAnimations().filter(a=>a.transitionProperty==="--score").map(a=>a.finished));
-    if (Math.abs(parseFloat(getComputedStyle(arc).strokeDashoffset)-28)>0.1) throw Error("Incorrect arc length");
-  });
-  await screenshot("audit-progress");
+  assert.equal(await $(".mode-switch input:disabled").count(),3);
+  assert.ok(await $(".iq-levels input").first().isDisabled());
   await $(".model-search").fill("beta");
+  await beta.uncheck();
+  assert.match(await $(".iq-setup").innerText(),/下次 1 个目标/);
   await beta.check();
   await $(".model-search").fill("");
-  assert.equal(await $(".audit-target").textContent(),auditing);
-  waitForAudit.resolve();
-  waitForAudit=null;
-  await $("#auditExport:enabled").waitFor();
-  assert.match(await $(".audit-target").textContent(),/beta\//);
-  await screenshot("audit");
+  waitForIntelligence.resolve();
+  waitForIntelligence = null;
+  const iq = $("#intelligenceView");
+  await iq.getByText(/本轮完成/).waitFor();
+  assert.equal(intelligenceCalls.length,12);
+  assert.deepEqual(intelligenceCalls.filter(c=>c.model===fixtures[0]).map(c=>c.prompt),intelligenceCalls.filter(c=>c.model===fixtures[1]).map(c=>c.prompt));
+  assert.deepEqual(await iq.locator(".iq-grade").allTextContents(),["66.7 分","50 分"]);
+  assert.equal(await iq.locator(".iq-series").count(),2);
+  await iq.locator(".iq-entry").first().click();
+  assert.equal(await iq.locator(".iq-series").count(),1);
+  await iq.locator(".iq-entry").first().press("Enter");
+  await iq.locator(".iq-entry").first().hover();
+  assert.deepEqual(await iq.locator(".iq-radar tspan").allTextContents(),["1/1","1/1","0/1","1/1","1/1","0/1"]);
+  assert.equal(await iq.locator('.iq-series[opacity="0.16"]').count(),1);
+  await screenshot("intelligence-dark");
+  await iq.locator(".iq-review input").check();
+  assert.equal(await iq.locator(".iq-question:visible").count(),5);
+  await iq.locator(".iq-question summary").first().click();
+  assert.equal(await iq.locator(".iq-response:visible").count(),2);
   await divider.press("End");
-  await screenshot("audit-resized");
+  await screenshot("intelligence-resized");
   await divider.press("Enter");
+  await page.setViewportSize({width:847,height:542});
   await page.goto("http://localhost:3456/?theme=dark");
   await $("body.ready").waitFor();
   assert.equal(await $(".model-checkbox input:checked").count(),2);
@@ -1347,15 +1375,19 @@ try {
   await allView.click();
   await art.waitFor();
   assert.deepEqual(await runs.evaluateAll(rows=>rows.map(r=>r.dataset.kind)),["pelican"]);
-  const auditEntry = $('.tl-run[data-kind="audit"]');
-  await $("label[for=modeAudit]").click();
-  await auditEntry.locator(".tl-summary").click();
-  assert.equal(await runs.count(),1);
-  await auditEntry.locator(".tl-check").nth(13).waitFor();
-  await leaderboard.getByText("未完成",{exact:true}).waitFor();
-  assert.equal(await $("#auditRanking").count(),0);
-  assert.match(await auditEntry.locator(".tl-outcome").textContent(),/未完成/);
-  await auditEntry.locator(".tl-summary").click();
+  const iqEntry = $('.tl-run[data-kind="intelligence"]');
+  await $("label[for=modeIntelligence]").click();
+  await iq.getByText(/最近一次/).waitFor();
+  assert.equal(await iq.locator(".iq-series").count(),2);
+  await iqEntry.locator(".tl-summary").click();
+  await iqEntry.locator(".iq-series").nth(1).waitFor({state:"attached"});
+  assert.equal(await iqEntry.locator(".iq-question").count(),6);
+  await leaderboard.getByText("66.7",{exact:true}).waitFor();
+  assert.equal(intelligenceCalls.length,12);
+  await iqEntry.locator(".tl-summary").click();
+  await $(".tl-archive").click();
+  await $(".tl-header h2").getByText("旧体检记录").waitFor();
+  await $(".tl-archive").click();
   await $("label[for=modePelican]").click();
   await art.locator(".tl-summary").click();
   await art.locator(".tl-art img").nth(1).waitFor();
@@ -1789,11 +1821,9 @@ try {
   const previousIds = await checkedIds();
   assert.equal(previousIds.length,4);
   assert.equal(previousIds.filter(id=>id.startsWith("acct-")).length,3);
-  await $("label[for=modeAudit]").click();
-  const auditSaved = page.waitForResponse(r=>r.url().endsWith("/api/state") && r.request().method()==="POST" &&
-    JSON.parse(JSON.parse(r.request().postData())["apicheck.compareConfigs.v1"]).some(c=>c.id===pair.id && c.auditChoice));
-  await paused.check();
-  await auditSaved;
+  await $("label[for=modeIntelligence]").click();
+  assert.deepEqual(await checkedIds(),previousIds);
+  assert.match(await $(".iq-setup").innerText(),/24 次请求/);
   const beforeReload = benchmarkCalls.length + fingerprints.length;
   async function reloadChoices() {
     await page.reload();
@@ -1803,17 +1833,17 @@ try {
   await reloadChoices();
   assert.deepEqual(await checkedIds(),previousIds);
   assert.ok(await $(".account-choice[data-pin-only] input").isVisible());
-  await $("label[for=modeAudit]").click();
-  assert.deepEqual(await checkedIds(),[pair.id]);
+  await $("label[for=modeIntelligence]").click();
+  assert.deepEqual(await checkedIds(),previousIds);
   pausedPin = "replacement";
   await reloadChoices();
   const surviving = await checkedIds();
   assert.equal(surviving.length,2);
   assert.ok(surviving.every(id=>previousIds.includes(id)));
   assert.ok(!await paused.isChecked());
-  await $("label[for=modeAudit]").click();
-  assert.deepEqual(await checkedIds(),[]);
-  assert.ok(await $("#auditStart").isDisabled());
+  await $("label[for=modeIntelligence]").click();
+  assert.deepEqual(await checkedIds(),surviving);
+  assert.match(await $(".iq-setup").innerText(),/12 次请求/);
   await $("label[for=modeCandy]").click();
   pausedPin = "paused";
   await $("#refresh").click();
@@ -1926,21 +1956,29 @@ try {
   await $("label[for=modePelican]").click();
   await checkProviderLogo($("#svgResults .svg-result-heading:has(.target-source:has-text('alpha'))").first());
   await checkRetry($("#svgResults .svg-result-retry").last(),$("#svgResults .svg-result-card").first());
-  await $("label[for=modeAudit]").click();
-  const probe = $("#auditChecks .check-card").nth(5);
-  await probe.evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}));
-  const oldProbe = await probe.elementHandle();
-  const probeTop = await measureTop(probe);
-  waitForAudit = Promise.withResolvers();
-  await $("#auditStart").click();
-  await $('#auditStart[data-stopping="true"]').waitFor();
-  waitForAudit.resolve();
-  waitForAudit = null;
-  await $('#auditStart[data-stopping="false"]').waitFor();
-  assert.ok(await oldProbe.evaluate(el=>el.isConnected),"rerunning audit keeps probe cards mounted");
-  // Cards in the same grid row remain aligned with the one being read.
-  const endTop = await measureTop(probe);
-  assert.ok(Math.abs(endTop-probeTop)<=1,"audit completion moved the visible probe from "+probeTop+" to "+endTop);
+  await $("label[for=modeIntelligence]").click();
+  await iq.locator(".iq-repeat").click();
+  await iq.getByText(/本轮完成/).waitFor();
+  const originalPrompts = new Set(intelligenceCalls.slice(0,12).map(c=>c.prompt));
+  assert.equal(intelligenceCalls.length,30);
+  assert.ok(intelligenceCalls.every(call=>originalPrompts.has(call.prompt)));
+  await screenshot("intelligence-replay");
+  await iq.locator(".iq-levels label").nth(1).click();
+  await $("#intelligenceStart").click();
+  await iq.locator(".iq-question").nth(17).waitFor({state:"attached"});
+  assert.equal(await iq.locator(".iq-series").count(),3);
+  assert.equal(intelligenceCalls.length,84);
+  assert.equal(new Set(intelligenceCalls.slice(30).map(c=>c.prompt)).size,18);
+  await page.setViewportSize({width:1010,height:760});
+  await iq.locator(".iq-entry").last().hover();
+  await screenshot("intelligence-standard");
+  await iq.getByRole("button",{name:"导出",exact:true}).click();
+  await $("#notification").getByText(/下载文件夹/).waitFor();
+  const reportFile = (await readdir(dir)).find(name=>name.startsWith("玉衡-intelligence-"));
+  const exported = JSON.parse(await readFile(join(dir,reportFile),"utf8"));
+  assert.equal(exported.questions.length,18);
+  assert.equal(exported.targets.length,3);
+  assert.doesNotMatch(JSON.stringify(exported),/apiKey|via-host|baseUrl|@example.org|"pin":/);
   assert.equal(await workspaceScroll.evaluate(el=>getComputedStyle(el).overscrollBehaviorY),"none");
   // Both routes request the same model. The top library candidate differs.
   await page.goto("about:blank");

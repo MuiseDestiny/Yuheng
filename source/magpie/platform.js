@@ -26,7 +26,7 @@ export async function openWorkspace(keys) {
     rebind = true;
   }
   async function request(path, init = {}) {
-    const test = ["/api/audit","/api/compare","/api/fingerprint"].includes(path);
+    const test = ["/api/intelligence","/api/compare","/api/fingerprint"].includes(path);
     const attempt = async () => {
       if (test && rebind) await restoreCatalog(init.signal);
       init.signal?.throwIfAborted();
@@ -95,7 +95,7 @@ export async function openWorkspace(keys) {
   });
   const saved = JSON.parse(state[keys.configs] || "[]");
   const keyFor = config => config.id.startsWith("acct-") ? config.id : config.model;
-  let auditChoice = saved.find(config => config.auditChoice === true)?.id;
+  const auditChoice = saved.find(config => config.auditChoice === true)?.id;
   const settings = new Map(saved.map(({auditChoice, ...config}) => [keyFor(config), config]));
   const byModel = new Map(), accounts = new Map(), icons = new Map();
   function applyCatalog({models, directory = [], icons:marks = {}}) {
@@ -186,11 +186,6 @@ export async function openWorkspace(keys) {
       config.id === auditChoice ? {...config, auditChoice:true} : config));
     changed();
   }
-  function rememberAuditChoice(id) {
-    if (id === auditChoice || !configurations.some(config => config.id === id)) return;
-    auditChoice = id;
-    saveSettings();
-  }
   function rememberModels(configs) {
     for (const { model, name, id, wire, reasoningEffort, temperature, pricing } of configs) {
       settings.set(keyFor({id,model}), { model, name, id, wire, reasoningEffort, temperature, pricing });
@@ -235,12 +230,7 @@ export async function openWorkspace(keys) {
       toast("已保存到下载文件夹 · " + filename);
     } catch (error) { toast("导出失败 · " + error.message); }
   }
-  function targetLabel(config) {
-    const account = accounts.get(config.id);
-    return account ? `${account.enabled ? "指定" : "已停用"} · ${account.label} · ${config.model}` : config.name + " · " + config.model;
-  }
-  return { request, json, local, refresh, exportFile, directory:byModel, icons, accounts, targetLabel,
-    get auditChoice() { return auditChoice; }, rememberAuditChoice };
+  return { request, json, local, refresh, exportFile, directory:byModel, icons, accounts };
 }
 
 export async function copyOutput(value, toast) {

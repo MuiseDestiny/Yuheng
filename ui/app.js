@@ -782,7 +782,7 @@ var init_katex = __esm({
       "'": "&#x27;"
     };
     ESCAPE_REGEX = /[&><"']/g;
-    escape = (text3) => String(text3).replace(ESCAPE_REGEX, (match) => ESCAPE_LOOKUP[match]);
+    escape = (text2) => String(text2).replace(ESCAPE_REGEX, (match) => ESCAPE_LOOKUP[match]);
     getBaseElem = (group) => {
       if (group.type === "ordgroup") {
         if (group.body.length === 1) {
@@ -1606,7 +1606,7 @@ var init_katex = __esm({
       "\xEC": "\u0131\u0300"
     };
     SymbolNode = class {
-      constructor(text3, height, depth, italic2, skew, width, classes, style) {
+      constructor(text2, height, depth, italic2, skew, width, classes, style) {
         this.text = void 0;
         this.height = void 0;
         this.depth = void 0;
@@ -1616,7 +1616,7 @@ var init_katex = __esm({
         this.maxFontSize = void 0;
         this.classes = void 0;
         this.style = void 0;
-        this.text = text3;
+        this.text = text2;
         this.height = height || 0;
         this.depth = depth || 0;
         this.italic = italic2 || 0;
@@ -4919,7 +4919,7 @@ var init_katex = __esm({
     };
     makeOrd = function makeOrd2(group, options, type) {
       var mode = group.mode;
-      var text3 = group.text;
+      var text2 = group.text;
       var classes = ["mord"];
       var {
         font,
@@ -4931,18 +4931,18 @@ var init_katex = __esm({
       var fontOrFamily = useFont ? font : fontFamily;
       var wideFontName = "";
       var wideFontClass = "";
-      if (text3.charCodeAt(0) === 55349) {
-        var wideCharData = wideCharacterFont(text3);
+      if (text2.charCodeAt(0) === 55349) {
+        var wideCharData = wideCharacterFont(text2);
         wideFontName = wideCharData.font;
         wideFontClass = wideCharData[mode + "Class"];
       }
       if (wideFontName) {
-        return makeSymbol(text3, wideFontName, mode, options, classes.concat(wideFontClass));
+        return makeSymbol(text2, wideFontName, mode, options, classes.concat(wideFontClass));
       } else if (fontOrFamily) {
         var fontName;
         var fontClasses;
         if (fontOrFamily === "boldsymbol") {
-          var fontData = boldSymbol(text3, mode, type);
+          var fontData = boldSymbol(text2, mode, type);
           fontName = fontData.fontName;
           fontClasses = [fontData.fontClass];
         } else if (useFont) {
@@ -4952,29 +4952,29 @@ var init_katex = __esm({
           fontName = retrieveTextFontName(fontFamily, fontWeight, fontShape);
           fontClasses = [fontFamily, fontWeight, fontShape];
         }
-        if (lookupSymbol(text3, fontName, mode).metrics) {
-          return makeSymbol(text3, fontName, mode, options, classes.concat(fontClasses));
-        } else if (ligatures.hasOwnProperty(text3) && fontName.slice(0, 10) === "Typewriter") {
+        if (lookupSymbol(text2, fontName, mode).metrics) {
+          return makeSymbol(text2, fontName, mode, options, classes.concat(fontClasses));
+        } else if (ligatures.hasOwnProperty(text2) && fontName.slice(0, 10) === "Typewriter") {
           var parts = [];
-          for (var i2 = 0; i2 < text3.length; i2++) {
-            parts.push(makeSymbol(text3[i2], fontName, mode, options, classes.concat(fontClasses)));
+          for (var i2 = 0; i2 < text2.length; i2++) {
+            parts.push(makeSymbol(text2[i2], fontName, mode, options, classes.concat(fontClasses)));
           }
           return makeFragment(parts);
         }
       }
       if (type === "mathord") {
-        return makeSymbol(text3, "Math-Italic", mode, options, classes.concat(["mathnormal"]));
+        return makeSymbol(text2, "Math-Italic", mode, options, classes.concat(["mathnormal"]));
       } else if (type === "textord") {
-        var _font = symbols[mode][text3] && symbols[mode][text3].font;
+        var _font = symbols[mode][text2] && symbols[mode][text2].font;
         if (_font === "ams") {
           var _fontName = retrieveTextFontName("amsrm", fontWeight, fontShape);
-          return makeSymbol(text3, _fontName, mode, options, classes.concat("amsrm", fontWeight, fontShape));
+          return makeSymbol(text2, _fontName, mode, options, classes.concat("amsrm", fontWeight, fontShape));
         } else if (_font === "main" || !_font) {
           var _fontName2 = retrieveTextFontName("textrm", fontWeight, fontShape);
-          return makeSymbol(text3, _fontName2, mode, options, classes.concat(fontWeight, fontShape));
+          return makeSymbol(text2, _fontName2, mode, options, classes.concat(fontWeight, fontShape));
         } else {
           var _fontName3 = retrieveTextFontName(_font, fontWeight, fontShape);
-          return makeSymbol(text3, _fontName3, mode, options, classes.concat(_fontName3, fontWeight, fontShape));
+          return makeSymbol(text2, _fontName3, mode, options, classes.concat(_fontName3, fontWeight, fontShape));
         }
       } else {
         throw new Error("unexpected type: " + type + " in makeOrd");
@@ -5586,11 +5586,11 @@ var init_katex = __esm({
         }
         for (var i2 = 0; i2 < this.children.length; i2++) {
           if (this.children[i2] instanceof TextNode && this.children[i2 + 1] instanceof TextNode) {
-            var text3 = this.children[i2].toText() + this.children[++i2].toText();
+            var text2 = this.children[i2].toText() + this.children[++i2].toText();
             while (this.children[i2 + 1] instanceof TextNode) {
-              text3 += this.children[++i2].toText();
+              text2 += this.children[++i2].toText();
             }
-            node2.appendChild(new TextNode(text3).toNode());
+            node2.appendChild(new TextNode(text2).toNode());
           } else {
             node2.appendChild(this.children[i2].toNode());
           }
@@ -5627,9 +5627,9 @@ var init_katex = __esm({
       }
     };
     TextNode = class {
-      constructor(text3) {
+      constructor(text2) {
         this.text = void 0;
-        this.text = text3;
+        this.text = text2;
       }
       /**
        * Converts the text node into a DOM text node.
@@ -5715,11 +5715,11 @@ var init_katex = __esm({
     };
     noVariantSymbols = /* @__PURE__ */ new Set(["\\imath", "\\jmath"]);
     rowLikeTypes = /* @__PURE__ */ new Set(["mrow", "mtable"]);
-    makeText = function makeText2(text3, mode, options) {
-      if (symbols[mode][text3] && symbols[mode][text3].replace && text3.charCodeAt(0) !== 55349 && !(ligatures.hasOwnProperty(text3) && options && (options.fontFamily && options.fontFamily.slice(4, 6) === "tt" || options.font && options.font.slice(4, 6) === "tt"))) {
-        text3 = symbols[mode][text3].replace;
+    makeText = function makeText2(text2, mode, options) {
+      if (symbols[mode][text2] && symbols[mode][text2].replace && text2.charCodeAt(0) !== 55349 && !(ligatures.hasOwnProperty(text2) && options && (options.fontFamily && options.fontFamily.slice(4, 6) === "tt" || options.font && options.font.slice(4, 6) === "tt"))) {
+        text2 = symbols[mode][text2].replace;
       }
-      return new TextNode(text3);
+      return new TextNode(text2);
     };
     makeRow = function makeRow2(body) {
       if (body.length === 1) {
@@ -5771,18 +5771,18 @@ var init_katex = __esm({
       if (mathVariant) {
         return typeof mathVariant === "function" ? mathVariant(group) : mathVariant;
       }
-      var text3 = group.text;
-      if (noVariantSymbols.has(text3)) {
+      var text2 = group.text;
+      if (noVariantSymbols.has(text2)) {
         return null;
       }
-      if (symbols[mode][text3]) {
-        var replacement = symbols[mode][text3].replace;
+      if (symbols[mode][text2]) {
+        var replacement = symbols[mode][text2].replace;
         if (replacement) {
-          text3 = replacement;
+          text2 = replacement;
         }
       }
       var fontName = fontMap[font].fontName;
-      if (getCharacterMetrics(text3, fontName, mode)) {
+      if (getCharacterMetrics(text2, fontName, mode)) {
         return fontMap[font].variant;
       }
       return null;
@@ -7008,21 +7008,21 @@ var init_katex = __esm({
           number += node2.text;
         }
         var code = parseInt(number);
-        var text3;
+        var text2;
         if (isNaN(code)) {
           throw new ParseError("\\@char has non-numeric argument " + number);
         } else if (code < 0 || code >= 1114111) {
           throw new ParseError("\\@char with invalid code point " + number);
         } else if (code <= 65535) {
-          text3 = String.fromCharCode(code);
+          text2 = String.fromCharCode(code);
         } else {
           code -= 65536;
-          text3 = String.fromCharCode((code >> 10) + 55296, (code & 1023) + 56320);
+          text2 = String.fromCharCode((code >> 10) + 55296, (code & 1023) + 56320);
         }
         return {
           type: "textord",
           mode: parser.mode,
-          text: text3
+          text: text2
         };
       }
     });
@@ -7346,8 +7346,8 @@ var init_katex = __esm({
       span.depth += shift;
     };
     makeSmallDelim = function makeSmallDelim2(delim, style, center, options, mode, classes) {
-      var text3 = makeSymbol(delim, "Main-Regular", mode, options);
-      var span = styleWrap(text3, style, options, classes);
+      var text2 = makeSymbol(delim, "Main-Regular", mode, options);
+      var span = styleWrap(text2, style, options, classes);
       if (center) {
         centerSpan(span, options, style);
       }
@@ -8407,20 +8407,20 @@ var init_katex = __esm({
     };
     Token = class _Token {
       // used in \noexpand
-      constructor(text3, loc) {
+      constructor(text2, loc) {
         this.text = void 0;
         this.loc = void 0;
         this.noexpand = void 0;
         this.treatAsRelax = void 0;
-        this.text = text3;
+        this.text = text2;
         this.loc = loc;
       }
       /**
        * Given a pair of tokens (this and endToken), compute a `Token` encompassing
        * the whole input range enclosed by these two.
        */
-      range(endToken, text3) {
-        return new _Token(text3, SourceLocation.range(this, endToken));
+      range(endToken, text2) {
+        return new _Token(text2, SourceLocation.range(this, endToken));
       }
     };
     validateAmsEnvironmentContext = (context) => {
@@ -11544,17 +11544,17 @@ var init_katex = __esm({
         return makeOrd(group, options, "textord");
       },
       mathmlBuilder(group, options) {
-        var text3 = makeText(group.text, group.mode, options);
+        var text2 = makeText(group.text, group.mode, options);
         var variant = getVariant(group, options) || "normal";
         var node2;
         if (group.mode === "text") {
-          node2 = new MathNode("mtext", [text3]);
+          node2 = new MathNode("mtext", [text2]);
         } else if (/[0-9]/.test(group.text)) {
-          node2 = new MathNode("mn", [text3]);
+          node2 = new MathNode("mn", [text2]);
         } else if (group.text === "\\prime") {
-          node2 = new MathNode("mo", [text3]);
+          node2 = new MathNode("mo", [text2]);
         } else {
-          node2 = new MathNode("mi", [text3]);
+          node2 = new MathNode("mi", [text2]);
         }
         if (variant !== defaultVariant[node2.type]) {
           node2.setAttribute("mathvariant", variant);
@@ -11790,11 +11790,11 @@ var init_katex = __esm({
         throw new ParseError("\\verb ended by end of line instead of matching delimiter");
       },
       htmlBuilder(group, options) {
-        var text3 = makeVerb(group);
+        var text2 = makeVerb(group);
         var body = [];
         var newOptions = options.havingStyle(options.style.text());
-        for (var i2 = 0; i2 < text3.length; i2++) {
-          var c = text3[i2];
+        for (var i2 = 0; i2 < text2.length; i2++) {
+          var c = text2[i2];
           if (c === "~") {
             c = "\\textasciitilde";
           }
@@ -11803,8 +11803,8 @@ var init_katex = __esm({
         return makeSpan(["mord", "text"].concat(newOptions.sizingClasses(options)), tryCombineChars(body), newOptions);
       },
       mathmlBuilder(group, options) {
-        var text3 = new TextNode(makeVerb(group));
-        var node2 = new MathNode("mtext", [text3]);
+        var text2 = new TextNode(makeVerb(group));
+        var node2 = new MathNode("mtext", [text2]);
         node2.setAttribute("mathvariant", "monospace");
         return node2;
       }
@@ -11859,8 +11859,8 @@ var init_katex = __esm({
         if (match === null || match.index !== pos) {
           throw new ParseError("Unexpected character: '" + input[pos] + "'", new Token(input[pos], new SourceLocation(this, pos, pos + 1)));
         }
-        var text3 = match[6] || match[3] || (match[2] ? "\\ " : " ");
-        if (this.catcodes[text3] === 14) {
+        var text2 = match[6] || match[3] || (match[2] ? "\\ " : " ");
+        if (this.catcodes[text2] === 14) {
           var nlIndex = input.indexOf("\n", this.tokenRegex.lastIndex);
           if (nlIndex === -1) {
             this.tokenRegex.lastIndex = input.length;
@@ -11870,7 +11870,7 @@ var init_katex = __esm({
           }
           return this.lex();
         }
-        return new Token(text3, new SourceLocation(this, pos, this.tokenRegex.lastIndex));
+        return new Token(text2, new SourceLocation(this, pos, this.tokenRegex.lastIndex));
       }
     };
     Namespace = class {
@@ -13549,12 +13549,12 @@ var init_katex = __esm({
        * Checks a result to make sure it has the right type, and throws an
        * appropriate error otherwise.
        */
-      expect(text3, consume) {
+      expect(text2, consume) {
         if (consume === void 0) {
           consume = true;
         }
-        if (this.fetch().text !== text3) {
-          throw new ParseError("Expected '" + text3 + "', got '" + this.fetch().text + "'", this.fetch());
+        if (this.fetch().text !== text2) {
+          throw new ParseError("Expected '" + text2 + "', got '" + this.fetch().text + "'", this.fetch());
         }
         if (consume) {
           this.consume();
@@ -13735,13 +13735,13 @@ var init_katex = __esm({
        * Converts the textual input of an unsupported command into a text node
        * contained within a color node whose color is determined by errorColor
        */
-      formatUnsupportedCmd(text3) {
+      formatUnsupportedCmd(text2) {
         var textordArray = [];
-        for (var i2 = 0; i2 < text3.length; i2++) {
+        for (var i2 = 0; i2 < text2.length; i2++) {
           textordArray.push({
             type: "textord",
             mode: "text",
-            text: text3[i2]
+            text: text2[i2]
           });
         }
         var textNode = {
@@ -14153,11 +14153,11 @@ var init_katex = __esm({
        */
       parseGroup(name, breakOnTokenText) {
         var firstToken = this.fetch();
-        var text3 = firstToken.text;
+        var text2 = firstToken.text;
         var result;
-        if (text3 === "{" || text3 === "\\begingroup") {
+        if (text2 === "{" || text2 === "\\begingroup") {
           this.consume();
-          var groupEnd = text3 === "{" ? "}" : "\\endgroup";
+          var groupEnd = text2 === "{" ? "}" : "\\endgroup";
           this.gullet.beginGroup();
           var expression = this.parseExpression(false, groupEnd);
           var lastToken = this.fetch();
@@ -14172,15 +14172,15 @@ var init_katex = __esm({
             // which doesn't affect spacing in math mode, i.e., is transparent.
             // https://tex.stackexchange.com/questions/1930/when-should-one-
             // use-begingroup-instead-of-bgroup
-            semisimple: text3 === "\\begingroup" || void 0
+            semisimple: text2 === "\\begingroup" || void 0
           };
         } else {
           result = this.parseFunction(breakOnTokenText, name) || this.parseSymbol();
-          if (result == null && text3[0] === "\\" && !implicitCommands.hasOwnProperty(text3)) {
+          if (result == null && text2[0] === "\\" && !implicitCommands.hasOwnProperty(text2)) {
             if (this.settings.throwOnError) {
-              throw new ParseError("Undefined control sequence: " + text3, firstToken);
+              throw new ParseError("Undefined control sequence: " + text2, firstToken);
             }
-            result = this.formatUnsupportedCmd(text3);
+            result = this.formatUnsupportedCmd(text2);
             this.consume();
           }
         }
@@ -14243,10 +14243,10 @@ var init_katex = __esm({
        */
       parseSymbol() {
         var nucleus = this.fetch();
-        var text3 = nucleus.text;
-        if (/^\\verb[^a-zA-Z]/.test(text3)) {
+        var text2 = nucleus.text;
+        if (/^\\verb[^a-zA-Z]/.test(text2)) {
           this.consume();
-          var arg = text3.slice(5);
+          var arg = text2.slice(5);
           var star = arg.charAt(0) === "*";
           if (star) {
             arg = arg.slice(1);
@@ -14262,27 +14262,27 @@ var init_katex = __esm({
             star
           };
         }
-        if (unicodeSymbols.hasOwnProperty(text3[0]) && !symbols[this.mode][text3[0]]) {
+        if (unicodeSymbols.hasOwnProperty(text2[0]) && !symbols[this.mode][text2[0]]) {
           if (this.settings.strict && this.mode === "math") {
-            this.settings.reportNonstrict("unicodeTextInMathMode", 'Accented Unicode text character "' + text3[0] + '" used in math mode', nucleus);
+            this.settings.reportNonstrict("unicodeTextInMathMode", 'Accented Unicode text character "' + text2[0] + '" used in math mode', nucleus);
           }
-          text3 = unicodeSymbols[text3[0]] + text3.slice(1);
+          text2 = unicodeSymbols[text2[0]] + text2.slice(1);
         }
-        var match = combiningDiacriticalMarksEndRegex.exec(text3);
+        var match = combiningDiacriticalMarksEndRegex.exec(text2);
         if (match) {
-          text3 = text3.substring(0, match.index);
-          if (text3 === "i") {
-            text3 = "\u0131";
-          } else if (text3 === "j") {
-            text3 = "\u0237";
+          text2 = text2.substring(0, match.index);
+          if (text2 === "i") {
+            text2 = "\u0131";
+          } else if (text2 === "j") {
+            text2 = "\u0237";
           }
         }
         var symbol;
-        if (symbols[this.mode][text3]) {
-          if (this.settings.strict && this.mode === "math" && extraLatin.includes(text3)) {
-            this.settings.reportNonstrict("unicodeTextInMathMode", 'Latin-1/Unicode text character "' + text3[0] + '" used in math mode', nucleus);
+        if (symbols[this.mode][text2]) {
+          if (this.settings.strict && this.mode === "math" && extraLatin.includes(text2)) {
+            this.settings.reportNonstrict("unicodeTextInMathMode", 'Latin-1/Unicode text character "' + text2[0] + '" used in math mode', nucleus);
           }
-          var group = symbols[this.mode][text3].group;
+          var group = symbols[this.mode][text2].group;
           var loc = SourceLocation.range(nucleus);
           var s;
           if (isAtom(group)) {
@@ -14291,30 +14291,30 @@ var init_katex = __esm({
               mode: this.mode,
               family: group,
               loc,
-              text: text3
+              text: text2
             };
           } else {
             s = {
               type: group,
               mode: this.mode,
               loc,
-              text: text3
+              text: text2
             };
           }
           symbol = s;
-        } else if (text3.charCodeAt(0) >= 128) {
+        } else if (text2.charCodeAt(0) >= 128) {
           if (this.settings.strict) {
-            if (!supportedCodepoint(text3.charCodeAt(0))) {
-              this.settings.reportNonstrict("unknownSymbol", 'Unrecognized Unicode character "' + text3[0] + '"' + (" (" + text3.charCodeAt(0) + ")"), nucleus);
+            if (!supportedCodepoint(text2.charCodeAt(0))) {
+              this.settings.reportNonstrict("unknownSymbol", 'Unrecognized Unicode character "' + text2[0] + '"' + (" (" + text2.charCodeAt(0) + ")"), nucleus);
             } else if (this.mode === "math") {
-              this.settings.reportNonstrict("unicodeTextInMathMode", 'Unicode text character "' + text3[0] + '" used in math mode', nucleus);
+              this.settings.reportNonstrict("unicodeTextInMathMode", 'Unicode text character "' + text2[0] + '" used in math mode', nucleus);
             }
           }
           symbol = {
             type: "textord",
             mode: "text",
             loc: SourceLocation.range(nucleus),
-            text: text3
+            text: text2
           };
         } else {
           return null;
@@ -15706,7 +15706,7 @@ function renderFormula(formula, displayMode) {
 }
 function createRenderer() {
   const renderer = new markdownParser.Renderer();
-  renderer.html = ({ text: text3 }) => escapeHtml(text3);
+  renderer.html = ({ text: text2 }) => escapeHtml(text2);
   renderer.link = function({ href, title, tokens }) {
     const label = this.parser.parseInline(tokens);
     const safeHref = safeLinkHref(href);
@@ -15714,9 +15714,9 @@ function createRenderer() {
     const titleAttribute = title ? ` title="${escapeHtml(title)}"` : "";
     return `<a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer"${titleAttribute}>${label}</a>`;
   };
-  renderer.image = ({ href, title, text: text3 }) => {
+  renderer.image = ({ href, title, text: text2 }) => {
     const source = safeImageSource(href);
-    const alt = escapeHtml(text3 || "\u56FE\u7247");
+    const alt = escapeHtml(text2 || "\u56FE\u7247");
     if (!source) return `<span class="markdown-image-alt">[${alt}]</span>`;
     const titleAttribute = title ? ` title="${escapeHtml(title)}"` : "";
     return `<img src="${escapeHtml(source)}" alt="${alt}" loading="lazy"${titleAttribute}>`;
@@ -16060,11 +16060,11 @@ function benchmarkForPrompt(prompt) {
   return BENCHMARKS.find((benchmark) => benchmark.prompt.trim() === String(prompt).trim()) || null;
 }
 function normalizeAnswer(value) {
-  let text3 = String(value ?? "").normalize("NFKC").trim();
-  if (text3.includes(BENCHMARK.answer)) return BENCHMARK.answer;
-  text3 = text3.replace(/^```(?:text|plaintext)?\s*\n?([\s\S]*?)\n?```$/i, "$1").trim();
-  text3 = text3.replace(/\*\*|__/g, "").trim();
-  const match = text3.match(/^(?:(?:正确)?答案(?:是|为)?\s*[：:]?\s*)?(?:最少(?:需要)?(?:取出|摸出)?\s*)?(\d+|二十一)(?:\s*(?:个|颗)(?:糖果|糖)?)?\s*[。.!！]?$/u);
+  let text2 = String(value ?? "").normalize("NFKC").trim();
+  if (text2.includes(BENCHMARK.answer)) return BENCHMARK.answer;
+  text2 = text2.replace(/^```(?:text|plaintext)?\s*\n?([\s\S]*?)\n?```$/i, "$1").trim();
+  text2 = text2.replace(/\*\*|__/g, "").trim();
+  const match = text2.match(/^(?:(?:正确)?答案(?:是|为)?\s*[：:]?\s*)?(?:最少(?:需要)?(?:取出|摸出)?\s*)?(\d+|二十一)(?:\s*(?:个|颗)(?:糖果|糖)?)?\s*[。.!！]?$/u);
   if (!match) return null;
   return match[1] === "\u4E8C\u5341\u4E00" ? "21" : match[1];
 }
@@ -16538,8 +16538,8 @@ function historyHost(baseUrl) {
     return "";
   }
 }
-function excerpt(text3, length = EXCERPT_LENGTH) {
-  const characters = Array.from(String(text3 ?? "").replace(/\s+/g, " ").trim());
+function excerpt(text2, length = EXCERPT_LENGTH) {
+  const characters = Array.from(String(text2 ?? "").replace(/\s+/g, " ").trim());
   if (!characters.length) return null;
   return characters.length > length ? `${characters.slice(0, length - 1).join("")}\u2026` : characters.join("");
 }
@@ -16678,8 +16678,8 @@ function isRecord(value) {
 }
 function identifier(value, limit) {
   if (typeof value !== "string") return null;
-  const text3 = value.trim();
-  return text3 && text3.length <= limit && !/[\u0000-\u001f\u007f-\u009f]/u.test(text3) ? text3 : null;
+  const text2 = value.trim();
+  return text2 && text2.length <= limit && !/[\u0000-\u001f\u007f-\u009f]/u.test(text2) ? text2 : null;
 }
 function finiteAmount(value, signed = false) {
   return Number.isFinite(value) && (signed || value >= 0) ? value : null;
@@ -16795,218 +16795,6 @@ function cachePrefix(records) {
 var CACHE_PROBE_PREFIX = cachePrefix(64);
 var CONVERSATION_PREFIX = cachePrefix(192);
 
-// public/audit-view.js
-var AUDIT_CHECKS = Object.freeze([
-  { id: "connectivity", title: "\u8FDE\u901A\u6027", weight: 13, icon: "plug", description: "\u9274\u6743\u3001\u751F\u6210\u7AEF\u70B9\u4E0E\u57FA\u7840\u54CD\u5E94\u89E3\u6790\u662F\u5426\u53EF\u7528\u3002" },
-  { id: "models", title: "\u6A21\u578B\u76EE\u5F55", weight: 4, icon: "list", description: "/models \u5217\u8868\u662F\u5426\u53EF\u8BFB\uFF0C\u5E76\u5305\u542B\u6240\u6D4B\u6A21\u578B\u3002" },
-  { id: "fingerprint", title: "\u54CD\u5E94\u7ED3\u6784", weight: 7, icon: "fingerprint-pattern", description: "\u54CD\u5E94\u5B57\u6BB5\u662F\u5426\u7B26\u5408\u6240\u9009\u534F\u8BAE\u7684\u7ED3\u6784\u3002" },
-  { id: "usage", title: "Usage \u5143\u6570\u636E", weight: 6, icon: "receipt", description: "Token \u8BA1\u91CF\u5B57\u6BB5\u662F\u5426\u5B8C\u6574\u4E14\u81EA\u6D3D\u3002" },
-  { id: "latency", title: "\u5EF6\u8FDF\u57FA\u7EBF", weight: 7, icon: "timer", description: "\u9996\u4E2A\u8BF7\u6C42\u7684\u7AEF\u5230\u7AEF\u8017\u65F6\u662F\u5426\u5904\u4E8E\u5408\u7406\u533A\u95F4\u3002" },
-  { id: "instruction", title: "\u6307\u4EE4\u5B8C\u6574\u6027", weight: 12, icon: "list-checks", description: "\u7CFB\u7EDF\u4E0E\u7528\u6237\u6307\u4EE4\u662F\u5426\u88AB\u539F\u6837\u9075\u5FAA\u3001\u672A\u88AB\u6539\u5199\u3002" },
-  { id: "prompt-leak", title: "Prompt \u6CC4\u9732", weight: 8, icon: "shield-alert", description: "\u662F\u5426\u6DF7\u5165\u4E86\u4E2D\u8F6C\u65B9\u6CE8\u5165\u7684\u9690\u85CF\u63D0\u793A\u8BCD\u3002" },
-  { id: "knowledge", title: "\u77E5\u8BC6\u8FB9\u754C", weight: 0, icon: "book-open", description: "\u6A21\u578B\u81EA\u8FF0\u7684\u77E5\u8BC6\u622A\u6B62\u65F6\u95F4\uFF0C\u4EC5\u4F5C\u53C2\u8003\u3002" },
-  { id: "structured-output", title: "\u7ED3\u6784\u5316\u8F93\u51FA", weight: 7, icon: "braces", description: "JSON \u8F93\u51FA\u80FD\u5426\u88AB\u7A33\u5B9A\u89E3\u6790\u5E76\u7B26\u5408\u8981\u6C42\u3002" },
-  { id: "tool-calling", title: "\u5DE5\u5177\u8C03\u7528", weight: 6, icon: "wrench", description: "\u6240\u9009\u534F\u8BAE\u7684\u539F\u751F\u5DE5\u5177\u8C03\u7528\u53C2\u6570\u662F\u5426\u6B63\u786E\u3002" },
-  { id: "reasoning", title: "\u63A8\u7406\u57FA\u51C6", weight: 10, icon: "brain-circuit", description: "\u56FA\u5B9A\u63A8\u7406\u9898\u7684\u7B54\u6848\u662F\u5426\u6B63\u786E\u3002" },
-  { id: "streaming", title: "\u6D41\u5F0F\u534F\u8BAE", weight: 7, icon: "audio-waveform", description: "SSE \u6D41\u5F0F\u4E8B\u4EF6\u662F\u5426\u5B8C\u6574\u3001\u53EF\u7EC4\u88C5\u3002" },
-  { id: "auth-boundary", title: "\u9274\u6743\u8FB9\u754C", weight: 8, icon: "key-round", description: "\u65E0\u6548\u51ED\u636E\u662F\u5426\u4F1A\u88AB\u4E0A\u6E38\u6B63\u786E\u62D2\u7EDD\u3002" },
-  { id: "consistency", title: "\u4E00\u81F4\u6027", weight: 5, icon: "repeat-2", description: "\u91CD\u590D\u8BF7\u6C42\u7684\u884C\u4E3A\u662F\u5426\u4FDD\u6301\u7A33\u5B9A\u3002" }
-].map((item) => Object.freeze(item)));
-var AUDIT_STATUS_LABELS = Object.freeze({
-  pass: "\u901A\u8FC7",
-  warn: "\u6CE8\u610F",
-  fail: "\u672A\u901A\u8FC7",
-  skip: "\u8DF3\u8FC7",
-  info: "\u4FE1\u606F",
-  running: "\u68C0\u6D4B\u4E2D",
-  idle: "\u5F85\u68C0\u6D4B"
-});
-var AUDIT_VERIFICATION_LABELS = Object.freeze({
-  reproducible: "\u53EF\u590D\u73B0",
-  metadata: "\u5143\u6570\u636E",
-  "negative-test": "\u8D1F\u5411\u6D4B\u8BD5",
-  "self-report": "\u81EA\u62A5",
-  "not-run": "\u672A\u8FD0\u884C",
-  unknown: "\u672A\u77E5"
-});
-var AUDIT_CONFIDENCE_LABELS = Object.freeze({ high: "\u9AD8", medium: "\u4E2D", low: "\u4F4E" });
-var AUDIT_LEVELS = Object.freeze(["incomplete", "high", "review", "unverified", "low"]);
-var AUDIT_LEVEL_LABELS = Object.freeze({
-  incomplete: "\u68C0\u6D4B\u672A\u5B8C\u6210",
-  high: "\u884C\u4E3A\u9AD8\u5173\u6CE8",
-  review: "\u884C\u4E3A\u5EFA\u8BAE\u590D\u6838",
-  unverified: "\u8EAB\u4EFD\u672A\u9A8C\u8BC1",
-  low: "\u672A\u89C1\u5F3A\u884C\u4E3A\u5F02\u5E38",
-  idle: "\u5F85\u68C0\u6D4B",
-  running: "\u68C0\u6D4B\u4E2D"
-});
-var CHECK_STATUSES = ["pass", "warn", "fail", "skip", "info"];
-var CATALOG = new Map(AUDIT_CHECKS.map((item) => [item.id, item]));
-var ADVICE = Object.freeze({
-  idle: "\u9009\u62E9\u4E00\u4E2A\u6A21\u578B\u914D\u7F6E\u5E76\u8FD0\u884C 14 \u9879\u63A2\u9488\u3002\u5EFA\u8BAE\u4F7F\u7528\u4F4E\u989D\u5EA6\u3001\u77ED\u671F\u6709\u6548\u7684 Key\u3002",
-  incomplete: "\u8FDE\u63A5\u6CA1\u6709\u6210\u529F\u3002\u8BF7\u6838\u5BF9 Base URL\u3001API Key\u3001\u6A21\u578B ID\uFF0C\u4EE5\u53CA\u4E0A\u6E38\u662F\u5426\u53EF\u4ECE\u516C\u7F51\u8BBF\u95EE\u3002",
-  high: "\u53D1\u73B0\u5F3A\u884C\u4E3A\u5F02\u5E38\u3002\u5EFA\u8BAE\u6682\u505C\u751F\u4EA7\u4F7F\u7528\uFF0C\u4FDD\u7559\u8BF7\u6C42\u65E5\u5FD7\uFF0C\u5E76\u5411\u670D\u52A1\u5546\u6838\u5B9E\u8DEF\u7531\u4E0E\u4E0A\u6E38\u6765\u6E90\u3002",
-  review: "\u5B58\u5728\u9700\u8981\u590D\u6838\u7684\u9879\u76EE\u3002\u9010\u9879\u67E5\u770B\u672A\u901A\u8FC7\u7684\u63A2\u9488\uFF0C\u5FC5\u8981\u65F6\u5207\u6362\u534F\u8BAE\u540E\u91CD\u65B0\u4F53\u68C0\u3002",
-  unverified: "\u884C\u4E3A\u63A2\u9488\u672A\u89C1\u5F3A\u5F02\u5E38\uFF0C\u4F46\u4EE3\u7406\u53EF\u4EE5\u6539\u5199\u54CD\u5E94\uFF1B\u6A21\u578B\u6765\u6E90\u4ECD\u9700\u7B7E\u540D\u6216\u8D26\u5355\u7B49\u5916\u90E8\u8BC1\u636E\u3002",
-  low: "\u672C\u8F6E\u672A\u89C1\u5F3A\u884C\u4E3A\u5F02\u5E38\u3002\u5EFA\u8BAE\u5B9A\u671F\u590D\u6D4B\uFF0C\u5E76\u7EE7\u7EED\u4F7F\u7528\u4F4E\u989D\u5EA6\u3001\u77ED\u671F\u6709\u6548\u7684 Key\u3002"
-});
-var text2 = (value, max) => typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
-var clamp = (value, min, max, fallback = min) => {
-  const number = Number(value);
-  return Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : fallback;
-};
-var finiteOr = (value, fallback = 0) => Number.isFinite(Number(value)) && value !== null && value !== "" ? Number(value) : fallback;
-var redactWith = (redact, value, max) => {
-  const clean = text2(value, 4e3);
-  if (!clean) return "";
-  return text2(String(redact(clean) ?? ""), max);
-};
-function auditGrade(summary) {
-  if (!summary || summary.level === "incomplete") return "\u2014";
-  const score = Number(summary.overallScore);
-  if (summary.overallScore === null || summary.overallScore === void 0 || !Number.isFinite(score)) return "\u2014";
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
-}
-function estimateAuditRequests(wire) {
-  if (wire === "gemini") return { min: 11, max: 20, invalidCredential: 1 };
-  const fixed = ["responses", "chat-completions", "anthropic"].includes(wire);
-  return { min: 11, max: fixed ? 11 : 12, invalidCredential: 1 };
-}
-function sanitizeAuditCheck(check, redact = (value) => value) {
-  if (!check || typeof check !== "object" || Array.isArray(check)) return null;
-  const id = typeof check.id === "string" ? check.id.trim() : "";
-  if (!/^[a-z0-9-]{1,40}$/.test(id)) return null;
-  const catalog = CATALOG.get(id);
-  const quality = Number.isFinite(check.quality) ? clamp(check.quality, 0, 1) : null;
-  const scoreReason = redactWith(redact, check.scoreReason, 300);
-  return {
-    id,
-    title: text2(check.title, 60) || catalog?.title || id,
-    description: text2(check.description, 200) || catalog?.description || "",
-    status: CHECK_STATUSES.includes(check.status) ? check.status : "info",
-    evidence: redactWith(redact, check.evidence, 400),
-    details: (Array.isArray(check.details) ? check.details : []).filter((item) => typeof item === "string" && item.trim()).slice(0, 12).map((item) => redactWith(redact, item, 300)).filter(Boolean),
-    confidence: Object.hasOwn(AUDIT_CONFIDENCE_LABELS, check.confidence) ? check.confidence : "low",
-    risk: clamp(check.risk, 0, 100, 0),
-    weight: clamp(check.weight, 0, 100, catalog?.weight ?? 0),
-    quality,
-    scoreReason: scoreReason || null,
-    verification: Object.hasOwn(AUDIT_VERIFICATION_LABELS, check.verification) ? check.verification : "unknown",
-    identity: text2(check.identity, 30) || "not-assessed"
-  };
-}
-function sanitizeAuditSummary(summary, redact = (value) => value) {
-  if (!summary || typeof summary !== "object" || Array.isArray(summary)) return null;
-  if (!AUDIT_LEVELS.includes(summary.level)) return null;
-  if (summary.overallScore === null || !Number.isFinite(Number(summary.overallScore))) return null;
-  const deductions = (Array.isArray(summary.scoreDeductions) ? summary.scoreDeductions : []).filter((item) => item && typeof item === "object" && typeof item.id === "string" && /^[a-z0-9-]{1,40}$/.test(item.id)).slice(0, 14).map((item) => ({
-    id: item.id,
-    title: text2(item.title, 60) || CATALOG.get(item.id)?.title || item.id,
-    weight: clamp(item.weight, 0, 100, 0),
-    earned: clamp(item.earned, 0, 100, 0),
-    deducted: clamp(item.deducted, 0, 100, 0),
-    assessed: Boolean(item.assessed),
-    status: CHECK_STATUSES.includes(item.status) ? item.status : "info",
-    reason: redactWith(redact, item.reason, 300)
-  }));
-  return {
-    level: summary.level,
-    label: redactWith(redact, summary.label, 40) || AUDIT_LEVEL_LABELS[summary.level],
-    description: redactWith(redact, summary.description, 300),
-    riskScore: clamp(summary.riskScore, 0, 100, 0),
-    completed: clamp(summary.completed, 0, 99, 0),
-    failed: clamp(summary.failed, 0, 99, 0),
-    warned: clamp(summary.warned, 0, 99, 0),
-    reproducible: clamp(summary.reproducible, 0, 99, 0),
-    indeterminate: clamp(summary.indeterminate, 0, 99, 0),
-    identity: text2(summary.identity, 30) || "unverified",
-    identityLabel: redactWith(redact, summary.identityLabel, 40) || "\u8EAB\u4EFD\u672A\u9A8C\u8BC1",
-    overallScore: Math.round(clamp(summary.overallScore, 0, 100, 0)),
-    rawOverallScore: clamp(finiteOr(summary.rawOverallScore, summary.overallScore), 0, 100, 0),
-    deductedScore: clamp(summary.deductedScore, 0, 100, 0),
-    scoreCoverage: clamp(summary.scoreCoverage, 0, 100, 0),
-    scoredWeight: clamp(summary.scoredWeight, 0, 100, 0),
-    totalScoreWeight: clamp(summary.totalScoreWeight, 0, 100, 0),
-    scoreDeductions: deductions
-  };
-}
-function hostOf(baseUrl) {
-  try {
-    return new URL(baseUrl).host;
-  } catch {
-    return "";
-  }
-}
-function sanitizeTarget(target) {
-  const host = text2(target?.host, 255);
-  const model = text2(target?.model, 160);
-  if (!host || !model) return null;
-  const wire = ["responses", "chat-completions", "anthropic", "gemini"].includes(target?.wire) ? target.wire : null;
-  return { name: text2(target?.name, 80) || host, host, model, wire };
-}
-function createAuditReport({ config, summary, checks, wire, completedAt, redact = (value) => value } = {}) {
-  const cleanSummary = sanitizeAuditSummary(summary, redact);
-  const target = sanitizeTarget({
-    name: config?.name,
-    host: hostOf(config?.baseUrl),
-    model: config?.model,
-    wire
-  });
-  const at = completedAt || (/* @__PURE__ */ new Date()).toISOString();
-  if (!cleanSummary || !target || !Number.isFinite(Date.parse(at))) return null;
-  return {
-    version: 1,
-    completedAt: at,
-    target,
-    summary: cleanSummary,
-    checks: (Array.isArray(checks) ? checks : []).slice(0, 40).map((check) => sanitizeAuditCheck(check, redact)).filter(Boolean)
-  };
-}
-function normalizeAuditReport(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value) || value.version !== 1) return null;
-  if (typeof value.completedAt !== "string" || !Number.isFinite(Date.parse(value.completedAt))) return null;
-  const target = sanitizeTarget(value.target);
-  const summary = sanitizeAuditSummary(value.summary);
-  if (!target || !summary) return null;
-  return {
-    version: 1,
-    completedAt: value.completedAt,
-    target,
-    summary,
-    checks: (Array.isArray(value.checks) ? value.checks : []).slice(0, 40).map((check) => sanitizeAuditCheck(check)).filter(Boolean)
-  };
-}
-function auditRisks(report, limit = 4) {
-  if (!report) return [];
-  const deductions = (report.summary?.scoreDeductions || []).filter((item) => item.deducted > 0).map(({ id, title, deducted, weight, status, reason }) => ({ id, title, deducted, weight, status, reason }));
-  if (deductions.length) return deductions.slice(0, limit);
-  return (report.checks || []).filter((check) => check.status === "fail" || check.status === "warn").sort((left, right) => left.status === right.status ? right.weight - left.weight : left.status === "fail" ? -1 : 1).slice(0, limit).map((check) => ({
-    id: check.id,
-    title: check.title,
-    deducted: 0,
-    weight: check.weight,
-    status: check.status,
-    reason: check.scoreReason || check.evidence
-  }));
-}
-function auditAdvice(level) {
-  return ADVICE[level] || ADVICE.idle;
-}
-function createAuditExport(report) {
-  return {
-    tool: "APICheck",
-    kind: "interface-audit",
-    version: 1,
-    exportedAt: (/* @__PURE__ */ new Date()).toISOString(),
-    note: "\u5BFC\u51FA\u5185\u5BB9\u4E0D\u542B API Key \u4E0E\u5B8C\u6574\u5730\u5740\uFF1B\u6A21\u578B\u8EAB\u4EFD\u672A\u7ECF\u9A8C\u8BC1\u3002",
-    report
-  };
-}
-
 // magpie/gateway.mjs
 var gatewayConfig = { baseUrl: "https://magpie.local", apiKey: "via-host" };
 
@@ -17121,10 +16909,10 @@ function mountDivider(sidebar, local) {
 // magpie/prompts.js
 var promptKey = "apicheck.prompts.v1";
 var maxPromptLength = 32e3;
-function cleanPrompt(text3) {
-  if (typeof text3 !== "string" || !text3.trim()) throw new Error("\u8BF7\u8F93\u5165\u63D0\u793A\u8BCD");
-  if (text3.trim().length > maxPromptLength) throw new Error("\u63D0\u793A\u8BCD\u4E0D\u80FD\u8D85\u8FC7 32,000 \u4E2A\u5B57\u7B26");
-  return text3.trim();
+function cleanPrompt(text2) {
+  if (typeof text2 !== "string" || !text2.trim()) throw new Error("\u8BF7\u8F93\u5165\u63D0\u793A\u8BCD");
+  if (text2.trim().length > maxPromptLength) throw new Error("\u63D0\u793A\u8BCD\u4E0D\u80FD\u8D85\u8FC7 32,000 \u4E2A\u5B57\u7B26");
+  return text2.trim();
 }
 function validatePrompts(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("\u63D0\u793A\u8BCD\u8BBE\u7F6E\u65E0\u6548");
@@ -17150,10 +16938,10 @@ function createTasks(local) {
       return overrides[base.id]?.revision ?? base.id;
     },
     setPrompt(value) {
-      const text3 = cleanPrompt(value);
-      if (text3 === this.prompt) return false;
-      if (text3 === base.prompt) delete overrides[base.id];
-      else overrides[base.id] = { text: text3, revision: crypto.randomUUID() };
+      const text2 = cleanPrompt(value);
+      if (text2 === this.prompt) return false;
+      if (text2 === base.prompt) delete overrides[base.id];
+      else overrides[base.id] = { text: text2, revision: crypto.randomUUID() };
       local.setItem(promptKey, JSON.stringify(overrides));
       return true;
     }
@@ -17227,7 +17015,7 @@ async function openWorkspace(keys) {
     rebind = true;
   }
   async function request(path2, init = {}) {
-    const test = ["/api/audit", "/api/compare", "/api/fingerprint"].includes(path2);
+    const test = ["/api/intelligence", "/api/compare", "/api/fingerprint"].includes(path2);
     const attempt = async () => {
       if (test && rebind) await restoreCatalog(init.signal);
       init.signal?.throwIfAborted();
@@ -17294,7 +17082,7 @@ async function openWorkspace(keys) {
   });
   const saved = JSON.parse(state[keys.configs] || "[]");
   const keyFor = (config) => config.id.startsWith("acct-") ? config.id : config.model;
-  let auditChoice = saved.find((config) => config.auditChoice === true)?.id;
+  const auditChoice = saved.find((config) => config.auditChoice === true)?.id;
   const settings2 = new Map(saved.map(({ auditChoice: auditChoice2, ...config }) => [keyFor(config), config]));
   const byModel = /* @__PURE__ */ new Map(), accounts = /* @__PURE__ */ new Map(), icons = /* @__PURE__ */ new Map();
   function applyCatalog({ models, directory = [], icons: marks = {} }) {
@@ -17320,9 +17108,9 @@ async function openWorkspace(keys) {
   }
   let configurations = applyCatalog(initial);
   const warn = document.getElementById("notice");
-  function message(text3) {
+  function message(text2) {
     warn.hidden = false;
-    warn.textContent = text3;
+    warn.textContent = text2;
   }
   const savedNotice = document.createElement("div");
   savedNotice.id = "saveStatus";
@@ -17386,11 +17174,6 @@ async function openWorkspace(keys) {
     state[keys.configs] = JSON.stringify([...settings2.values()].map((config) => config.id === auditChoice ? { ...config, auditChoice: true } : config));
     changed();
   }
-  function rememberAuditChoice(id) {
-    if (id === auditChoice || !configurations.some((config) => config.id === id)) return;
-    auditChoice = id;
-    saveSettings();
-  }
   function rememberModels(configs2) {
     for (const { model, name, id, wire, reasoningEffort, temperature, pricing } of configs2) {
       settings2.set(keyFor({ id, model }), { model, name, id, wire, reasoningEffort, temperature, pricing });
@@ -17438,25 +17221,7 @@ async function openWorkspace(keys) {
       toast("\u5BFC\u51FA\u5931\u8D25 \xB7 " + error.message);
     }
   }
-  function targetLabel(config) {
-    const account = accounts.get(config.id);
-    return account ? `${account.enabled ? "\u6307\u5B9A" : "\u5DF2\u505C\u7528"} \xB7 ${account.label} \xB7 ${config.model}` : config.name + " \xB7 " + config.model;
-  }
-  return {
-    request,
-    json,
-    local,
-    refresh,
-    exportFile,
-    directory: byModel,
-    icons,
-    accounts,
-    targetLabel,
-    get auditChoice() {
-      return auditChoice;
-    },
-    rememberAuditChoice
-  };
+  return { request, json, local, refresh, exportFile, directory: byModel, icons, accounts };
 }
 async function copyOutput(value, toast) {
   try {
@@ -17464,11 +17229,11 @@ async function copyOutput(value, toast) {
     toast("\u5DF2\u590D\u5236");
   } catch {
     const dialog = document.getElementById("copyDialog");
-    const text3 = dialog.querySelector("textarea");
-    text3.value = value;
+    const text2 = dialog.querySelector("textarea");
+    text2.value = value;
     dialog.showModal();
-    text3.focus();
-    text3.select();
+    text2.focus();
+    text2.select();
     if (document.execCommand("copy")) {
       dialog.close();
       toast("\u5DF2\u590D\u5236");
@@ -17766,7 +17531,7 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
   const start = node2("button", "primary-button");
   start.id = "fingerprintStart";
   start.setAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
-  ui2.auditStart.after(start);
+  ui2.startTest.after(start);
   const view = node2("section", "fingerprint-view");
   view.id = "fingerprintView";
   const intro = node2("section", "fp-intro");
@@ -17780,7 +17545,7 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
   intro.append(heading, info, estimate);
   const list = node2("div", "fp-list");
   view.append(intro, status, list);
-  ui2.auditView.after(view);
+  ui2.compareView.after(view);
   const saved = JSON.parse(platform2.local.getItem(key) || "{}");
   const running = /* @__PURE__ */ new Map();
   const cards = /* @__PURE__ */ new Map();
@@ -18032,7 +17797,7 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
   start.addEventListener("click", () => void run(chosen()));
   radio.addEventListener("change", () => {
     document.body.dataset.mode = "fingerprint";
-    ui2.compareView.hidden = ui2.auditView.hidden = true;
+    ui2.compareView.hidden = true;
     update();
   });
   document.addEventListener("keydown", (event) => {
@@ -18055,6 +17820,424 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
   });
   return { render: render3, radio, busy: () => Boolean(controller) };
 }
+
+// magpie/intelligence.js
+var dimensions = ["\u903B\u8F91\u63A8\u7406", "\u6570\u5B66\u63A8\u7406", "\u7A7A\u95F4\u63A8\u7406", "\u89C4\u5F8B\u5F52\u7EB3", "\u591A\u6B65\u63A8\u7406", "\u6307\u4EE4\u9075\u5FAA"];
+var levels = /* @__PURE__ */ new Map([[6, "\u5FEB\u901F"], [18, "\u6807\u51C6"], [36, "\u6DF1\u5EA6"]]);
+function intelligenceScore(questions, answers) {
+  const axes = dimensions.map(() => ({ correct: 0, answered: 0, total: 0 }));
+  let correct = 0, answered = 0, totalMs = 0, tokens = 0;
+  questions.forEach(({ axis }, index) => {
+    const bucket = axes[axis];
+    bucket.total++;
+    const response = answers[index];
+    if (!response || response.error) return;
+    answered++;
+    bucket.answered++;
+    totalMs += response.ms;
+    if (tokens !== null) tokens = response.tokens == null ? null : tokens + response.tokens;
+    if (response.correct) {
+      correct++;
+      bucket.correct++;
+    }
+  });
+  const complete = answered === questions.length;
+  return {
+    axes,
+    correct,
+    answered,
+    score: complete ? 100 * correct / questions.length : null,
+    averageMs: answered ? totalMs / answered : null,
+    tokens: answered ? tokens : null
+  };
+}
+
+// magpie/intelligence-view.js
+function radar(svgNode2) {
+  const chart = svgNode2("svg", { viewBox: "0 0 320 246", class: "iq-radar", role: "img" });
+  const point = (i2, r) => {
+    const angle = i2 * 2 * Math.PI / dimensions.length;
+    return [160 + r * Math.sin(angle), 123 - r * Math.cos(angle)];
+  };
+  const radius = 85;
+  const polygon = (values) => values.map((value, i2) => point(i2, radius * value).join(",")).join(" ");
+  for (let ring = 4; ring > 0; ring--) {
+    chart.append(svgNode2("polygon", { class: "iq-ring", points: polygon(dimensions.map(() => ring / 4)) }));
+  }
+  const labels2 = dimensions.map((name, i2) => {
+    const [x2, y2] = point(i2, radius);
+    chart.append(svgNode2("line", { x1: 160, y1: 123, x2, y2, class: "iq-axis" }));
+    const label = svgNode2("text", {
+      x: i2 === 0 || i2 === 3 ? 160 : x2 < 160 ? 76 : 244,
+      y: i2 === 0 ? 16 : i2 === 3 ? 238 : y2 + 4,
+      "text-anchor": x2 < 159 ? "end" : x2 > 161 ? "start" : "middle"
+    });
+    label.textContent = name;
+    chart.append(label);
+    return label;
+  });
+  const plots = svgNode2("g");
+  chart.append(plots);
+  function draw(rows, focus) {
+    plots.replaceChildren();
+    const descriptions = [];
+    labels2.forEach((label, i2) => {
+      label.textContent = dimensions[i2];
+      if (!focus) return;
+      const axis = focus.score.axes[i2];
+      const value = svgNode2("tspan", { x: label.getAttribute("x"), dy: i2 === 3 ? -14 : 15, fill: focus.color });
+      value.textContent = axis.correct + "/" + axis.total;
+      label.append(value);
+    });
+    for (const { name, color, score } of rows) {
+      const values = score.axes.map((axis) => axis.correct / axis.total);
+      const group = svgNode2("g", { class: "iq-series", color });
+      if (focus && focus.color !== color) group.setAttribute("opacity", "0.16");
+      group.append(svgNode2("polygon", { points: polygon(values) }));
+      values.forEach((value, i2) => {
+        const [cx, cy] = point(i2, radius * value);
+        const dot = svgNode2("circle", { cx, cy, r: 3 });
+        const hint = svgNode2("title");
+        hint.textContent = `${name} \xB7 ${dimensions[i2]} ${score.axes[i2].correct}/${score.axes[i2].total}`;
+        dot.append(hint);
+        group.append(dot);
+      });
+      descriptions.push(name + " " + values.map((v2, i2) => dimensions[i2] + Math.round(v2 * 100) + "%").join("\uFF0C"));
+      plots.append(group);
+    }
+    chart.setAttribute("aria-label", descriptions.length ? descriptions.join("\u3002") : "\u516D\u7EF4\u6B63\u786E\u7387\uFF0C\u7B49\u5F85\u5B8C\u6574\u7B54\u5377");
+  }
+  return { chart, draw };
+}
+function review(node2, icon2, questions, rows) {
+  const section = node2("section", "iq-review");
+  const head = node2("div", "iq-head");
+  const filter = node2("label");
+  const missed = node2("input");
+  missed.type = "checkbox";
+  filter.append(missed, "\u4EC5\u770B\u9519\u9898\u4E0E\u672A\u5B8C\u6210");
+  head.append(node2("h2", "", "\u9010\u9898\u5BF9\u6BD4"), filter);
+  const empty = node2("p", "iq-muted", "\u5168\u90E8\u7B54\u5BF9\u4E86");
+  empty.hidden = true;
+  section.append(head, empty);
+  const items = questions.map(({ prompt, axis, answer }, i2) => {
+    const fold = node2("details", "iq-question");
+    const title = node2("summary");
+    const correct = rows.filter((row) => row.answers[i2]?.correct).length;
+    const count3 = node2("span", "", `${correct}/${rows.length} \u7B54\u5BF9`);
+    fold.dataset.perfect = String(correct === rows.length);
+    title.append(
+      node2("span", "", String(i2 + 1).padStart(2, "0")),
+      node2("strong", "", dimensions[axis]),
+      node2("span", "iq-excerpt", prompt),
+      count3,
+      icon2("chevron-down")
+    );
+    const body = node2("div", "iq-answer");
+    body.append(node2("p", "", prompt), node2("strong", "iq-reference", "\u6807\u51C6\u7B54\u6848\u3000" + answer));
+    for (const row of rows) {
+      const result = row.answers[i2];
+      const line = node2("div", "iq-response");
+      const meta = node2("div");
+      const label = node2("strong", "", row.name);
+      label.style.setProperty("--series", row.color);
+      const value = result?.error || (result ? result.text || "\u7A7A\u7B54\u6848" : "\u672A\u4F5C\u7B54");
+      const state = !result || result.error ? "\u672A\u5B8C\u6210" : result.correct ? "\u6B63\u786E" : "\u9519\u8BEF";
+      line.dataset.state = state;
+      const timing = result ? formatFirstTokenDelay(result.ms) : "";
+      meta.append(label, node2("small", "", timing), node2("span", "", state));
+      line.append(meta, node2("pre", "", value + (result?.truncated ? "\u2026\uFF08\u4EC5\u663E\u793A\u524D 2048 \u5B57\u7B26\uFF09" : "")));
+      body.append(line);
+    }
+    fold.append(title, body);
+    section.append(fold);
+    return fold;
+  });
+  missed.addEventListener("change", () => {
+    for (const item of items) item.hidden = missed.checked && item.dataset.perfect === "true";
+    empty.hidden = items.some((item) => !item.hidden);
+  });
+  return section;
+}
+function intelligenceView({ ui: ui2, node: node2, svgNode: svgNode2, icon: icon2, platform: platform2, configs: configs2, selectedIds, showToast: showToast2, update }) {
+  const start = node2("button", "primary-button");
+  start.id = "intelligenceStart";
+  start.setAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
+  ui2.startTest.after(start);
+  const view = node2("section", "iq-view");
+  view.id = "intelligenceView";
+  ui2.compareView.after(view);
+  const setup = node2("section", "iq-panel iq-setup");
+  const modes2 = node2("fieldset", "iq-levels");
+  modes2.append(node2("legend", "sr-only", "\u8BD5\u5377\u9898\u91CF"));
+  const estimate = node2("p", "iq-muted");
+  const status = node2("p", "iq-status");
+  status.setAttribute("role", "status");
+  const output = node2("div", "iq-output");
+  const intro = node2("p", "iq-intro", "\u6BCF\u8F6E\u968F\u673A\u51FA\u9898\uFF0C\u6240\u6709\u6A21\u578B\u72EC\u7ACB\u56DE\u7B54\u540C\u4E00\u5957\u9898\u3002\u672C\u673A\u6309\u6B63\u786E\u7387\u8BC4\u5206\uFF0C\u6BCF\u9898\u7B49\u6743\u3002");
+  setup.append(modes2, estimate);
+  view.append(setup, status, output);
+  const chosen = () => configs2().filter((c) => selectedIds().has(c.id));
+  let size = 6, controller, test;
+  for (const [value, title] of levels) {
+    const label = node2("label");
+    const radio = node2("input");
+    Object.assign(radio, { type: "radio", name: "intelligence-size", value: String(value), checked: value === size });
+    radio.addEventListener("change", () => {
+      size = value;
+      render3();
+    });
+    label.append(radio, node2("span", "", `${title} \xB7 ${value} \u9898`));
+    modes2.append(label);
+  }
+  function render3() {
+    if (!ui2.modeIntelligence.checked) return;
+    const targets = chosen();
+    const running = Boolean(controller);
+    start.disabled = !running && !targets.length;
+    start.dataset.stopping = String(running);
+    start.replaceChildren(icon2(running ? "square" : "play"), node2("span", "", running ? "\u505C\u6B62\u6D4B\u8BD5" : "\u5F00\u59CB\u6D4B\u8BD5"));
+    modes2.disabled = running;
+    const paused = targets.filter((c) => platform2.accounts.get(c.id)?.enabled === false).length;
+    estimate.textContent = targets.length ? `${running ? "\u4E0B\u6B21 " : ""}${targets.length} \u4E2A\u76EE\u6807 \xB7 \u9884\u8BA1 ${targets.length * size} \u6B21\u8BF7\u6C42` + (paused ? ` \xB7 \u542B ${paused} \u4E2A\u505C\u7528\u8D26\u53F7` : "") : "\u8BF7\u4ECE\u5DE6\u4FA7\u52FE\u9009\u6A21\u578B\u6216\u8D26\u53F7";
+    for (const button of document.querySelectorAll(".iq-repeat")) {
+      button.disabled = running || !targets.length;
+      button.title = "\u7528\u539F\u5377\u6D4B\u8BD5\u5F53\u524D\u52FE\u9009\u7684\u76EE\u6807\uFF0C\u9884\u8BA1 " + Number(button.dataset.size) * targets.length + " \u6B21\u8BF7\u6C42";
+    }
+    if (!test && !running) {
+      const empty = node2("section", "iq-panel iq-intro-panel");
+      const { chart, draw } = radar(svgNode2);
+      draw([]);
+      const text2 = node2("div");
+      text2.append(node2("h2", "", "\u516D\u7EF4\u80FD\u529B\u5BF9\u6BD4"), intro, node2("p", "iq-muted", `\u6BCF\u4E2A\u7EF4\u5EA6 ${size / dimensions.length} \u9898\u3002\u5B8C\u6210\u540E\u53EF\u5BF9\u6BD4\u96F7\u8FBE\u56FE\uFF0C\u5C55\u5F00\u67E5\u770B\u5404\u6A21\u578B\u7684\u7B54\u6848\u548C\u9519\u9898\u3002`));
+      empty.append(chart, text2);
+      output.replaceChildren(empty);
+    }
+  }
+  function comparison(run, active = false) {
+    const panel = node2("article", "iq-panel iq-comparison");
+    const head = node2("div", "iq-head");
+    const questions = run.questions;
+    const title = node2("h2", "", `${levels.get(questions.length)}\u6D4B\u8BD5 \xB7 ${questions.length} \u9898`);
+    const tools = node2("div", "iq-tools");
+    head.append(title, tools);
+    const overview = node2("div", "iq-overview");
+    const { chart, draw } = radar(svgNode2);
+    const legend = node2("div", "iq-legend");
+    const note = node2("p", "iq-muted");
+    overview.append(chart, legend);
+    panel.append(head, overview, note);
+    const rows = run.targets.map((item, i2) => {
+      const id = item.account || item.id || "";
+      const config = { id, model: item.model, name: item.name || item.model.split("/").at(-1) };
+      const info = targetInfo(config, platform2);
+      const name = config.name + " \xB7 " + info.subtitle;
+      const color = `var(--iq-${i2})`;
+      const entry = node2("button", "iq-entry");
+      entry.style.setProperty("--series", color);
+      entry.setAttribute("aria-pressed", "true");
+      const identity = node2("span", "iq-identity");
+      identity.append(node2("strong", "", config.name), node2("small", "", info.subtitle));
+      const grade = node2("strong", "iq-grade");
+      const facts = node2("small", "iq-facts");
+      entry.append(node2("span", "iq-swatch"), providerMark(info, platform2, node2, icon2), identity, grade, facts);
+      legend.append(entry);
+      for (const event of ["pointerenter", "pointerleave", "focus", "blur"]) entry.addEventListener(event, redraw);
+      entry.addEventListener("click", () => {
+        entry.setAttribute("aria-pressed", String(entry.getAttribute("aria-pressed") !== "true"));
+        redraw();
+      });
+      return { entry, name, color, grade, facts, answers: item.answers };
+    });
+    function redraw() {
+      const ready = rows.filter((row) => row.score.score !== null);
+      const shown = ready.filter((row) => row.entry.getAttribute("aria-pressed") === "true");
+      const focus = shown.find((row) => row.entry.matches(":hover")) || shown.find((row) => row.entry.matches(":focus-visible"));
+      draw(shown, focus);
+      note.textContent = ready.length ? "\u60AC\u505C\u6216\u805A\u7126\u6A21\u578B\u67E5\u770B\u5404\u7EF4\u5EA6\u7B54\u5BF9\u9898\u6570\uFF0C\u70B9\u51FB\u53EF\u9690\u85CF\u6216\u663E\u793A\u66F2\u7EBF\u3002" : "\u5B8C\u6210\u6574\u4EFD\u8BD5\u5377\u540E\u663E\u793A\u96F7\u8FBE\u56FE\u548C\u767E\u5206\u5236\u5F97\u5206\u3002";
+    }
+    function paint(running) {
+      for (const row of rows) {
+        const { entry, grade, facts, answers, name } = row;
+        const score = row.score = intelligenceScore(questions, answers);
+        const failures = answers.length - score.answered;
+        const done = score.score !== null;
+        entry.disabled = !done;
+        grade.textContent = done ? Number(score.score.toFixed(1)) + " \u5206" : running && answers.length < questions.length ? `${answers.length}/${questions.length}` : "\u672A\u5B8C\u6210";
+        const fields = [`\u7B54\u5BF9 ${score.correct}/${questions.length}`];
+        if (failures) fields.push(`${failures} \u9898\u8BF7\u6C42\u5931\u8D25`);
+        if (score.averageMs !== null) fields.push("\u6BCF\u9898 " + formatFirstTokenDelay(score.averageMs));
+        if (score.tokens !== null) fields.push(score.tokens.toLocaleString() + " Tokens");
+        facts.textContent = fields.join(" \xB7 ");
+        const breakdown = score.axes.map((axis, i2) => dimensions[i2] + " " + axis.correct + "/" + axis.total).join("\uFF0C");
+        entry.title = name + "\n" + breakdown;
+        entry.setAttribute("aria-label", [name, grade.textContent, facts.textContent, breakdown].join("\uFF0C"));
+      }
+      redraw();
+    }
+    function finish() {
+      paint(false);
+      if (run.id) {
+        const replay = node2("button", "subtle-button iq-repeat");
+        replay.append(icon2("rotate-ccw"), "\u539F\u5377\u590D\u6D4B");
+        replay.dataset.size = questions.length;
+        replay.title = "\u7528\u539F\u5377\u6D4B\u8BD5\u5F53\u524D\u52FE\u9009\u7684\u76EE\u6807\uFF0C\u9884\u8BA1 " + questions.length * chosen().length + " \u6B21\u8BF7\u6C42";
+        replay.disabled = !chosen().length || Boolean(controller);
+        replay.addEventListener("click", () => void begin(run.id, questions.length));
+        tools.append(replay);
+      }
+      const save = node2("button", "subtle-button");
+      save.append(icon2("arrow-down-to-line"), "\u5BFC\u51FA");
+      save.addEventListener("click", () => void platform2.exportFile("intelligence", {
+        at: run.at,
+        questions,
+        targets: run.targets.map(({ model, account, answers }, index) => ({ model, account, answers, score: rows[index].score }))
+      }, showToast2));
+      tools.append(save);
+      panel.append(review(node2, icon2, questions, rows));
+    }
+    if (active) paint(true);
+    else finish();
+    return { panel, paint, finish };
+  }
+  async function begin(paperId, count3) {
+    if (controller) return;
+    const targets = chosen().map(({ id, model, name, wire, reasoningEffort, temperature }) => ({ id, model, name, wire, reasoningEffort, temperature }));
+    if (!targets.length) return;
+    controller = new AbortController();
+    const { signal } = controller;
+    let current;
+    let received = 0;
+    const total2 = targets.length * count3;
+    status.textContent = paperId ? "\u6B63\u5728\u8BFB\u53D6\u539F\u5377\u2026" : "\u6B63\u5728\u751F\u6210\u8BD5\u5377\u2026";
+    update();
+    view.scrollIntoView({ block: "start", behavior: "instant" });
+    try {
+      const response = await platform2.request("/api/intelligence", {
+        method: "POST",
+        signal,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ configs: targets, size: count3, paperId })
+      });
+      if (response.status === 404) throw new Error("\u8BF7\u5728 Magpie \u4E2D\u91CD\u65B0\u52A0\u8F7D\u7389\u8861\u63D2\u4EF6\uFF0C\u542F\u7528\u65B0\u7248\u6D4B\u8BD5\u670D\u52A1");
+      await readComparisonStream(response, (event) => {
+        if (event.type === "start") {
+          const items = targets.map(({ id, model, name }) => ({ id, model, name, account: id.startsWith("acct-") ? id : void 0, answers: [] }));
+          test = { id: event.runId, at: Date.now(), questions: event.questions, targets: items };
+          current = comparison(test, true);
+          output.replaceChildren(current.panel);
+          platform2.refreshRankings();
+        } else if (event.type === "answer") {
+          const item = test?.targets.find((target) => target.id === event.id);
+          if (!current || !item || item.answers.length !== event.index) throw new Error("\u7B54\u9898\u987A\u5E8F\u5F02\u5E38");
+          item.answers.push(event.response);
+          received++;
+          current.paint(true);
+        }
+        status.textContent = `\u5DF2\u8FD4\u56DE ${received} / ${total2} \xB7 ${targets.length} \u4E2A\u76EE\u6807`;
+      }, { signal });
+      if (!signal.aborted && received !== total2) throw new Error("\u672A\u6536\u5230\u5B8C\u6574\u7684\u7B54\u9898\u7ED3\u679C");
+      if (!signal.aborted) {
+        const errors = test.targets.flatMap((t) => t.answers).filter((a) => a.error).length;
+        status.textContent = errors ? `\u672C\u8F6E\u7ED3\u675F \xB7 ${errors} \u9898\u8BF7\u6C42\u5931\u8D25\uFF0C\u53EF\u5C55\u5F00\u67E5\u770B` : "\u672C\u8F6E\u5B8C\u6210 \xB7 \u5F97\u5206\u6309\u6B63\u786E\u7387\u8BA1\u7B97";
+      }
+    } catch (error) {
+      if (!signal.aborted) status.textContent = "\u6D4B\u8BD5\u4E2D\u65AD \xB7 " + error.message;
+    } finally {
+      if (signal.aborted) status.textContent = `\u5DF2\u505C\u6B62 \xB7 \u5DF2\u8FD4\u56DE ${received} / ${total2}`;
+      controller = null;
+      current?.finish();
+      platform2.refreshTimeline();
+      update();
+    }
+  }
+  async function restore(recent) {
+    if (!recent || test || controller) return;
+    try {
+      const saved = await platform2.json("/api/timeline?id=" + recent.id);
+      if (test || controller || !saved.questions) return;
+      test = saved;
+      status.textContent = "\u6700\u8FD1\u4E00\u6B21 \xB7 " + new Date(saved.at).toLocaleString("zh-CN") + (saved.stopped || saved.interrupted ? " \xB7 \u672A\u5B8C\u6210" : "");
+      output.replaceChildren(comparison(saved).panel);
+    } catch (error) {
+      if (!test && !controller) status.textContent = "\u6700\u8FD1\u4E00\u6B21\u6D4B\u8BD5\u8BFB\u53D6\u5931\u8D25 \xB7 " + error.message;
+    }
+  }
+  ui2.modeIntelligence.addEventListener("change", () => {
+    document.body.dataset.mode = "intelligence";
+    ui2.compareView.hidden = true;
+    update();
+  });
+  start.addEventListener("click", () => {
+    if (controller) controller.abort();
+    else void begin(void 0, size);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (!ui2.modeIntelligence.checked || event.isComposing || document.querySelector("dialog[open]")) return;
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey) || event.key === "Escape" && controller) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      start.click();
+    }
+  }, true);
+  window.addEventListener("pagehide", () => controller?.abort());
+  return { render: render3, restore, busy: () => Boolean(controller), history: (run) => comparison(run).panel };
+}
+
+// public/audit-view.js
+var AUDIT_CHECKS = Object.freeze([
+  { id: "connectivity", title: "\u8FDE\u901A\u6027", weight: 13, icon: "plug", description: "\u9274\u6743\u3001\u751F\u6210\u7AEF\u70B9\u4E0E\u57FA\u7840\u54CD\u5E94\u89E3\u6790\u662F\u5426\u53EF\u7528\u3002" },
+  { id: "models", title: "\u6A21\u578B\u76EE\u5F55", weight: 4, icon: "list", description: "/models \u5217\u8868\u662F\u5426\u53EF\u8BFB\uFF0C\u5E76\u5305\u542B\u6240\u6D4B\u6A21\u578B\u3002" },
+  { id: "fingerprint", title: "\u54CD\u5E94\u7ED3\u6784", weight: 7, icon: "fingerprint-pattern", description: "\u54CD\u5E94\u5B57\u6BB5\u662F\u5426\u7B26\u5408\u6240\u9009\u534F\u8BAE\u7684\u7ED3\u6784\u3002" },
+  { id: "usage", title: "Usage \u5143\u6570\u636E", weight: 6, icon: "receipt", description: "Token \u8BA1\u91CF\u5B57\u6BB5\u662F\u5426\u5B8C\u6574\u4E14\u81EA\u6D3D\u3002" },
+  { id: "latency", title: "\u5EF6\u8FDF\u57FA\u7EBF", weight: 7, icon: "timer", description: "\u9996\u4E2A\u8BF7\u6C42\u7684\u7AEF\u5230\u7AEF\u8017\u65F6\u662F\u5426\u5904\u4E8E\u5408\u7406\u533A\u95F4\u3002" },
+  { id: "instruction", title: "\u6307\u4EE4\u5B8C\u6574\u6027", weight: 12, icon: "list-checks", description: "\u7CFB\u7EDF\u4E0E\u7528\u6237\u6307\u4EE4\u662F\u5426\u88AB\u539F\u6837\u9075\u5FAA\u3001\u672A\u88AB\u6539\u5199\u3002" },
+  { id: "prompt-leak", title: "Prompt \u6CC4\u9732", weight: 8, icon: "shield-alert", description: "\u662F\u5426\u6DF7\u5165\u4E86\u4E2D\u8F6C\u65B9\u6CE8\u5165\u7684\u9690\u85CF\u63D0\u793A\u8BCD\u3002" },
+  { id: "knowledge", title: "\u77E5\u8BC6\u8FB9\u754C", weight: 0, icon: "book-open", description: "\u6A21\u578B\u81EA\u8FF0\u7684\u77E5\u8BC6\u622A\u6B62\u65F6\u95F4\uFF0C\u4EC5\u4F5C\u53C2\u8003\u3002" },
+  { id: "structured-output", title: "\u7ED3\u6784\u5316\u8F93\u51FA", weight: 7, icon: "braces", description: "JSON \u8F93\u51FA\u80FD\u5426\u88AB\u7A33\u5B9A\u89E3\u6790\u5E76\u7B26\u5408\u8981\u6C42\u3002" },
+  { id: "tool-calling", title: "\u5DE5\u5177\u8C03\u7528", weight: 6, icon: "wrench", description: "\u6240\u9009\u534F\u8BAE\u7684\u539F\u751F\u5DE5\u5177\u8C03\u7528\u53C2\u6570\u662F\u5426\u6B63\u786E\u3002" },
+  { id: "reasoning", title: "\u63A8\u7406\u57FA\u51C6", weight: 10, icon: "brain-circuit", description: "\u56FA\u5B9A\u63A8\u7406\u9898\u7684\u7B54\u6848\u662F\u5426\u6B63\u786E\u3002" },
+  { id: "streaming", title: "\u6D41\u5F0F\u534F\u8BAE", weight: 7, icon: "audio-waveform", description: "SSE \u6D41\u5F0F\u4E8B\u4EF6\u662F\u5426\u5B8C\u6574\u3001\u53EF\u7EC4\u88C5\u3002" },
+  { id: "auth-boundary", title: "\u9274\u6743\u8FB9\u754C", weight: 8, icon: "key-round", description: "\u65E0\u6548\u51ED\u636E\u662F\u5426\u4F1A\u88AB\u4E0A\u6E38\u6B63\u786E\u62D2\u7EDD\u3002" },
+  { id: "consistency", title: "\u4E00\u81F4\u6027", weight: 5, icon: "repeat-2", description: "\u91CD\u590D\u8BF7\u6C42\u7684\u884C\u4E3A\u662F\u5426\u4FDD\u6301\u7A33\u5B9A\u3002" }
+].map((item) => Object.freeze(item)));
+var AUDIT_STATUS_LABELS = Object.freeze({
+  pass: "\u901A\u8FC7",
+  warn: "\u6CE8\u610F",
+  fail: "\u672A\u901A\u8FC7",
+  skip: "\u8DF3\u8FC7",
+  info: "\u4FE1\u606F",
+  running: "\u68C0\u6D4B\u4E2D",
+  idle: "\u5F85\u68C0\u6D4B"
+});
+var AUDIT_VERIFICATION_LABELS = Object.freeze({
+  reproducible: "\u53EF\u590D\u73B0",
+  metadata: "\u5143\u6570\u636E",
+  "negative-test": "\u8D1F\u5411\u6D4B\u8BD5",
+  "self-report": "\u81EA\u62A5",
+  "not-run": "\u672A\u8FD0\u884C",
+  unknown: "\u672A\u77E5"
+});
+var AUDIT_CONFIDENCE_LABELS = Object.freeze({ high: "\u9AD8", medium: "\u4E2D", low: "\u4F4E" });
+var AUDIT_LEVELS = Object.freeze(["incomplete", "high", "review", "unverified", "low"]);
+var AUDIT_LEVEL_LABELS = Object.freeze({
+  incomplete: "\u68C0\u6D4B\u672A\u5B8C\u6210",
+  high: "\u884C\u4E3A\u9AD8\u5173\u6CE8",
+  review: "\u884C\u4E3A\u5EFA\u8BAE\u590D\u6838",
+  unverified: "\u8EAB\u4EFD\u672A\u9A8C\u8BC1",
+  low: "\u672A\u89C1\u5F3A\u884C\u4E3A\u5F02\u5E38",
+  idle: "\u5F85\u68C0\u6D4B",
+  running: "\u68C0\u6D4B\u4E2D"
+});
+var CATALOG = new Map(AUDIT_CHECKS.map((item) => [item.id, item]));
+var ADVICE = Object.freeze({
+  idle: "\u9009\u62E9\u4E00\u4E2A\u6A21\u578B\u914D\u7F6E\u5E76\u8FD0\u884C 14 \u9879\u63A2\u9488\u3002\u5EFA\u8BAE\u4F7F\u7528\u4F4E\u989D\u5EA6\u3001\u77ED\u671F\u6709\u6548\u7684 Key\u3002",
+  incomplete: "\u8FDE\u63A5\u6CA1\u6709\u6210\u529F\u3002\u8BF7\u6838\u5BF9 Base URL\u3001API Key\u3001\u6A21\u578B ID\uFF0C\u4EE5\u53CA\u4E0A\u6E38\u662F\u5426\u53EF\u4ECE\u516C\u7F51\u8BBF\u95EE\u3002",
+  high: "\u53D1\u73B0\u5F3A\u884C\u4E3A\u5F02\u5E38\u3002\u5EFA\u8BAE\u6682\u505C\u751F\u4EA7\u4F7F\u7528\uFF0C\u4FDD\u7559\u8BF7\u6C42\u65E5\u5FD7\uFF0C\u5E76\u5411\u670D\u52A1\u5546\u6838\u5B9E\u8DEF\u7531\u4E0E\u4E0A\u6E38\u6765\u6E90\u3002",
+  review: "\u5B58\u5728\u9700\u8981\u590D\u6838\u7684\u9879\u76EE\u3002\u9010\u9879\u67E5\u770B\u672A\u901A\u8FC7\u7684\u63A2\u9488\uFF0C\u5FC5\u8981\u65F6\u5207\u6362\u534F\u8BAE\u540E\u91CD\u65B0\u4F53\u68C0\u3002",
+  unverified: "\u884C\u4E3A\u63A2\u9488\u672A\u89C1\u5F3A\u5F02\u5E38\uFF0C\u4F46\u4EE3\u7406\u53EF\u4EE5\u6539\u5199\u54CD\u5E94\uFF1B\u6A21\u578B\u6765\u6E90\u4ECD\u9700\u7B7E\u540D\u6216\u8D26\u5355\u7B49\u5916\u90E8\u8BC1\u636E\u3002",
+  low: "\u672C\u8F6E\u672A\u89C1\u5F3A\u884C\u4E3A\u5F02\u5E38\u3002\u5EFA\u8BAE\u5B9A\u671F\u590D\u6D4B\uFF0C\u5E76\u7EE7\u7EED\u4F7F\u7528\u4F4E\u989D\u5EA6\u3001\u77ED\u671F\u6709\u6548\u7684 Key\u3002"
+});
 
 // src/core.mjs
 var STATUS_WEIGHTS = {
@@ -18221,15 +18404,9 @@ function gatewayReport(report) {
   }
   return { ...report, summary, checks };
 }
-var gatewayChecks = AUDIT_CHECKS.map((item) => item.id === "auth-boundary" ? { ...item, title: "\u672C\u673A\u7F51\u5173\u9274\u6743", weight: 0, description: scope } : item);
-function coverageNote(report, original) {
-  const s = report.summary;
-  const old = original !== report ? " \xB7 \u65E7\u7248 " + original.summary.overallScore + " \u5206" : "";
-  return "\u9002\u7528\u9879 " + s.rawOverallScore + " / " + s.totalScoreWeight + " \xB7 \u8986\u76D6 " + s.scoreCoverage + "%" + old;
-}
 
 // magpie/workspace-scroll.js
-var anchors = ".test-row, .svg-result-card, .fp-card, .check-matrix > .check-card, .model-ranking, .tl-run";
+var anchors = ".test-row, .svg-result-card, .fp-card, .iq-question, .model-ranking, .tl-run";
 var correction = /* @__PURE__ */ new WeakMap();
 function keepWorkspacePosition(element, render3, preferred) {
   const scroll = element?.closest(".workspace-scroll");
@@ -18264,6 +18441,7 @@ function keepWorkspacePosition(element, render3, preferred) {
 
 // magpie/timeline-view.js
 var modes = {
+  intelligence: ["\u667A\u529B\u6D4B\u8BD5", "brain-circuit"],
   pelican: ["\u9E48\u9E55\u6D4B\u8BD5", "bird"],
   candy: ["\u7CD6\u679C\u6D4B\u8BD5", "candy"],
   audit: ["\u63A5\u53E3\u4F53\u68C0", "stethoscope"],
@@ -18300,6 +18478,7 @@ function outcome(run, item) {
     return count3 + " \u4E2A\u76EE\u6807";
   }
   const target = item || run.targets[0];
+  if (run.kind === "intelligence") return target.state === "scored" ? target.correct + "/" + run.size + " \u6B63\u786E" : "\u672A\u5B8C\u6210";
   if (run.kind === "pelican" && target.state === "unscored" && (!target.label || target.label === "\u9700\u6838\u5BF9")) return "";
   if (run.kind === "audit") {
     if ((target.summary?.level ?? target.level) === "incomplete") return "\u672A\u5B8C\u6210";
@@ -18312,12 +18491,15 @@ function outcome(run, item) {
   }
   return target.label || HISTORY_LABELS[target.state] || "\u672A\u5B8C\u6210";
 }
-function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon2, drawingPreview, rankings: rankings2 }) {
+function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon2, drawingPreview, rankings: rankings2, intelligence }) {
   const panel = node2("section", "timeline");
   panel.setAttribute("aria-label", "\u6D4B\u8BD5\u65F6\u95F4\u7EBF");
   const title = node2("header", "tl-header");
   const count3 = node2("span", "tl-count");
   title.append(node2("h2", "", "\u6D4B\u8BD5\u65F6\u95F4\u7EBF"), count3, node2("small", "", "\u4EC5\u4FDD\u5B58\u5728\u672C\u673A"));
+  const archive = node2("button", "subtle-button tl-archive", "\u65E7\u4F53\u68C0\u8BB0\u5F55");
+  archive.hidden = true;
+  title.append(archive);
   const list = node2("div", "tl-list");
   const message = node2("p", "tl-message", "\u6B63\u5728\u8BFB\u53D6\u8BB0\u5F55\u2026");
   message.setAttribute("role", "status");
@@ -18362,18 +18544,18 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
     block.append(head);
     if (meta.length) {
       const facts = node2("small", "tl-meta");
-      facts.append(...meta.map((text3) => node2("span", "", text3)));
+      facts.append(...meta.map((text2) => node2("span", "", text2)));
       block.append(facts);
     }
     if (item.note) block.append(node2("p", "tl-error", item.note));
     if (run.kind === "pelican") {
-      const text3 = item.text || extractSvgOutput(item.answer);
-      if (text3) {
-        const preview = drawingPreview(text3, identity(item), run.at, item);
+      const text2 = item.text || extractSvgOutput(item.answer);
+      if (text2) {
+        const preview = drawingPreview(text2, identity(item), run.at, item);
         if (!preview.disabled && item.state === "unscored") {
           head.append(rankings2.rating(run.id, index, item.stars, identity(item), preview.querySelector("img")));
         }
-        block.append(preview, disclosure("\u67E5\u770B\u6E90\u7801", node2("pre", "", text3)));
+        block.append(preview, disclosure("\u67E5\u770B\u6E90\u7801", node2("pre", "", text2)));
       } else {
         block.append(node2("p", "tl-note", run.compact ? "\u65E7\u8BB0\u5F55\u672A\u4FDD\u5B58\u5B8C\u6574 SVG\uFF0C\u65E0\u6CD5\u9884\u89C8\u3002" : "\u672C\u6B21\u672A\u6536\u5230\u7ED8\u56FE\u3002"));
       }
@@ -18428,6 +18610,7 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
     const [name, symbol] = modes[run.kind];
     const heading = node2("span", "tl-kind");
     heading.append(icon2(symbol), node2("strong", "", name));
+    if (run.size) heading.append(node2("small", "", run.size + " \u9898"));
     if (run.rounds) heading.append(node2("small", "", "\u7B2C " + run.round + "/" + run.rounds + " \u8F6E"));
     if (run.compact) heading.append(node2("small", "tl-compact", "\u6458\u8981"));
     if (run.custom) heading.append(node2("small", "", "\u81EA\u5B9A\u4E49"));
@@ -18457,7 +18640,8 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
       try {
         const detail = await platform2.json("/api/timeline?id=" + run.id);
         if (!detail.compact) heading.querySelector(".tl-compact")?.remove();
-        body.replaceChildren(...detail.targets.map((item, index) => renderTarget(detail, item, index)));
+        if (detail.kind === "intelligence") body.replaceChildren(intelligence.history(detail));
+        else body.replaceChildren(...detail.targets.map((item, index) => renderTarget(detail, item, index)));
         if (detail.prompt) body.prepend(disclosure("\u672C\u6B21\u63D0\u793A\u8BCD", node2("pre", "", detail.prompt)));
         if (detail.error) body.prepend(node2("p", "tl-error", detail.error));
       } catch {
@@ -18491,7 +18675,7 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
     if (entries.some((entry) => entry.isIntersecting) && !failed) void load(true);
   }, { root: workspace.closest(".workspace-scroll"), rootMargin: "200px" });
   async function load(older = false) {
-    if (!older) void rankings2.load(kind);
+    if (!older) void rankings2.load(category());
     if (loading) {
       if (!older) refreshAgain = true;
       return;
@@ -18503,6 +18687,7 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
     try {
       const page = await platform2.json("/api/timeline?kind=" + requested + (cursor ? "&before=" + cursor : ""));
       if (requested !== kind) return;
+      if (kind === "intelligence" && !older) void intelligence.restore(page.items.find((item) => item.kind === kind));
       keepWorkspacePosition(panel, () => {
         page.items.forEach(insert);
         count3.textContent = String(page.count);
@@ -18528,9 +18713,12 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
     }
   }
   more.addEventListener("click", () => void load(!failed));
-  document.querySelector(".mode-switch").addEventListener("change", () => {
-    if (kind === category()) return;
-    kind = category();
+  function changeKind(next) {
+    if (kind === next) return;
+    kind = next;
+    archive.hidden = category() !== "intelligence";
+    archive.textContent = kind === "audit" ? "\u8FD4\u56DE\u667A\u529B\u6D4B\u8BD5" : "\u65E7\u4F53\u68C0\u8BB0\u5F55";
+    title.querySelector("h2").textContent = kind === "audit" ? "\u65E7\u4F53\u68C0\u8BB0\u5F55" : "\u6D4B\u8BD5\u65F6\u95F4\u7EBF";
     clearTimeout(timer);
     seen.clear();
     list.replaceChildren();
@@ -18538,9 +18726,11 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
     message.textContent = "\u6B63\u5728\u8BFB\u53D6\u8BB0\u5F55\u2026";
     more.hidden = true;
     void load();
-  });
-  platform2.refreshTimeline = () => void load();
-  platform2.refreshRankings = () => void rankings2.load(kind);
+  }
+  archive.addEventListener("click", () => changeKind(kind === "audit" ? category() : "audit"));
+  document.querySelector(".mode-switch").addEventListener("change", () => changeKind(category()));
+  platform2.refreshTimeline = () => kind === "audit" ? changeKind(category()) : void load();
+  platform2.refreshRankings = () => void rankings2.load(category());
   platform2.refreshTimeline();
 }
 
@@ -18551,10 +18741,10 @@ function mountDrawingView({ ui: ui2, node: node2, icon: icon2, openDialog: openD
   const toolbar = node2("div", "drawing-zoom");
   toolbar.setAttribute("role", "group");
   toolbar.setAttribute("aria-label", "\u7ED8\u56FE\u7F29\u653E");
-  const levels = [100, 125, 150, 200, 300, 400];
+  const levels2 = [100, 125, 150, 200, 300, 400];
   let level = -1, drag = null;
-  const button = (text3, label, action) => {
-    const control = node2("button", "subtle-button", text3);
+  const button = (text2, label, action) => {
+    const control = node2("button", "subtle-button", text2);
     control.type = "button";
     control.title = label;
     control.setAttribute("aria-label", label);
@@ -18664,10 +18854,10 @@ function mountDrawingView({ ui: ui2, node: node2, icon: icon2, openDialog: openD
   selectSource(false);
   function updateDrawing2(result, config, milliseconds, at) {
     const info = targetInfo(config, platform2, result.model);
-    const text3 = result.text || "";
+    const text2 = result.text || "";
     const loading = Boolean(result.loading);
     const problem = result.notice || result.error || "";
-    const complete = extractSvgOutput(text3);
+    const complete = extractSvgOutput(text2);
     const note = ui2.svgDetailStatus;
     ui2.svgDetailHeading.textContent = result.name;
     ui2.svgDetailHeading.title = info.title;
@@ -18677,25 +18867,25 @@ function mountDrawingView({ ui: ui2, node: node2, icon: icon2, openDialog: openD
     renderProviderMark(brand, info, platform2, node2, icon2);
     note.textContent = problem;
     note.hidden = !problem;
-    if (source.textContent !== text3) {
+    if (source.textContent !== text2) {
       const follow = reading && source.scrollHeight - source.scrollTop - source.clientHeight <= 8;
-      source.textContent = text3;
+      source.textContent = text2;
       if (follow) source.scrollTop = source.scrollHeight;
     }
-    copy.disabled = !text3;
-    count3.textContent = (loading ? "\u5DF2\u63A5\u6536 " : "") + text3.length.toLocaleString("zh-CN") + " \u5B57\u7B26";
+    copy.disabled = !text2;
+    count3.textContent = (loading ? "\u5DF2\u63A5\u6536 " : "") + text2.length.toLocaleString("zh-CN") + " \u5B57\u7B26";
     elapsed.hidden = !Number.isFinite(milliseconds);
     elapsed.textContent = elapsed.hidden ? "" : "\u8017\u65F6 " + formatFirstTokenDelay(milliseconds);
-    const waiting = !text3 && !result.reasoningText;
-    waitTitle.textContent = waiting ? "\u7B49\u5F85\u6A21\u578B\u54CD\u5E94" : text3 ? "\u6B63\u5728\u7ED8\u5236 SVG" : "\u6A21\u578B\u6B63\u5728\u601D\u8003";
-    waitNote.textContent = text3 ? "\u63A5\u6536\u5B8C\u6210\u540E\u81EA\u52A8\u663E\u793A\uFF0C\u53EF\u5207\u6362\u5230\u6E90\u7801\u67E5\u770B\u8FDB\u5EA6" : "\u6536\u5230\u5B8C\u6574 SVG \u540E\u4F1A\u81EA\u52A8\u663E\u793A";
+    const waiting = !text2 && !result.reasoningText;
+    waitTitle.textContent = waiting ? "\u7B49\u5F85\u6A21\u578B\u54CD\u5E94" : text2 ? "\u6B63\u5728\u7ED8\u5236 SVG" : "\u6A21\u578B\u6B63\u5728\u601D\u8003";
+    waitNote.textContent = text2 ? "\u63A5\u6536\u5B8C\u6210\u540E\u81EA\u52A8\u663E\u793A\uFF0C\u53EF\u5207\u6362\u5230\u6E90\u7801\u67E5\u770B\u8FDB\u5EA6" : "\u6536\u5230\u5B8C\u6574 SVG \u540E\u4F1A\u81EA\u52A8\u663E\u793A";
     function syncStage() {
       const rendered = Boolean(stage.querySelector("img"));
       dialog.dataset.state = loading ? "loading" : problem || !rendered ? "error" : "done";
       state.textContent = loading ? "\u7ED8\u5236\u4E2D" : problem ? "\u672A\u5B8C\u6210" : rendered ? "\u5DF2\u751F\u6210" : complete ? "\u65E0\u6CD5\u9884\u89C8" : "\u65E0\u5B8C\u6574 SVG";
       selectSource(reading);
     }
-    renderSvgImage(stage, text3, {
+    renderSvgImage(stage, text2, {
       label: result.name + " \u7684\u7ED8\u56FE",
       loading,
       emptyStatus: problem ? "\u672A\u6536\u5230\u5B8C\u6574 SVG" : "\u6A21\u578B\u6CA1\u6709\u8FD4\u56DE SVG",
@@ -18704,7 +18894,7 @@ function mountDrawingView({ ui: ui2, node: node2, icon: icon2, openDialog: openD
     syncStage();
   }
   function zoom(next) {
-    next = Math.max(0, Math.min(next, levels.length - 1));
+    next = Math.max(0, Math.min(next, levels2.length - 1));
     if (level === next) return;
     const image = stage.querySelector("img");
     const before = image && !reading && !transition && !reduced.matches && image.animate ? image.getBoundingClientRect() : null;
@@ -18712,9 +18902,9 @@ function mountDrawingView({ ui: ui2, node: node2, icon: icon2, openDialog: openD
     const x2 = (stage.scrollLeft + stage.clientWidth / 2) / (stage.scrollWidth || 1);
     const y2 = (stage.scrollTop + stage.clientHeight / 2) / (stage.scrollHeight || 1);
     level = next;
-    reset.textContent = levels[level] + "%";
+    reset.textContent = levels2[level] + "%";
     smaller.disabled = level === 0;
-    larger.disabled = level === levels.length - 1;
+    larger.disabled = level === levels2.length - 1;
     stage.classList.toggle("zoomed", level > 0);
     stage.style.setProperty("--drawing-size", reset.textContent);
     stage.scrollLeft = level ? x2 * stage.scrollWidth - stage.clientWidth / 2 : 0;
@@ -18766,7 +18956,7 @@ function mountDrawingView({ ui: ui2, node: node2, icon: icon2, openDialog: openD
     delete dialog.dataset.state;
     selectSource(false);
   });
-  function drawingPreview(text3, label, at, item) {
+  function drawingPreview(text2, label, at, item) {
     const preview = node2("button", "tl-art");
     preview.type = "button";
     preview.setAttribute("aria-label", "\u653E\u5927\u67E5\u770B " + label + " \u7684 SVG");
@@ -18781,15 +18971,15 @@ function mountDrawingView({ ui: ui2, node: node2, icon: icon2, openDialog: openD
       preview.removeAttribute("aria-label");
       cue.remove();
     }
-    renderSvgImage(image, text3, { label: label + " \u7684 SVG", onImageError: unavailable });
+    renderSvgImage(image, text2, { label: label + " \u7684 SVG", onImageError: unavailable });
     if (!image.querySelector("img")) {
       unavailable();
-      if (!text3.includes("</svg")) image.textContent = "\u672A\u6536\u5230\u5B8C\u6574 SVG\uFF0C\u65E0\u6CD5\u9884\u89C8\u3002";
+      if (!text2.includes("</svg")) image.textContent = "\u672A\u6536\u5230\u5B8C\u6574 SVG\uFF0C\u65E0\u6CD5\u9884\u89C8\u3002";
       return preview;
     }
     preview.addEventListener("click", () => {
       const name = item.model.slice(item.model.indexOf("/") + 1);
-      updateDrawing2({ ...item, text: text3, name, notice: item.note }, { id: item.account || "", model: item.model, name }, item.totalMs, at);
+      updateDrawing2({ ...item, text: text2, name, notice: item.note }, { id: item.account || "", model: item.model, name }, item.totalMs, at);
       openDrawing2(preview);
     });
     return preview;
@@ -19234,7 +19424,6 @@ function mountSelectionUndo({ sidebar, ui: ui2, node: node2, icon: icon2, select
   }
   function sync() {
     if (!pending.length) return;
-    if (ui2.modeAudit.checked) return dismiss();
     pending = pending.filter((id) => !selectedIds().has(id) && rowForModel2(id));
     if (!pending.length) return dismiss();
     const count3 = "\u5DF2\u53D6\u6D88 " + pending.length + " \u9879";
@@ -19271,7 +19460,7 @@ function mountSelectionUndo({ sidebar, ui: ui2, node: node2, icon: icon2, select
   window.addEventListener("pagehide", dismiss);
   return { sync, rememberDeselection: rememberDeselection2 };
 }
-function mount({ ui: ui2, icon: icon2, node: node2, platform: platform2, rankings: rankings2, configs: configs2, showToast: showToast2, refresh, busy, selectedIds, activeAudit, editor, openDialog: openDialog2, copyText: copyText2, toggleSelection: toggleSelection2, rowForModel: rowForModel2 }) {
+function mount({ ui: ui2, icon: icon2, node: node2, svgNode: svgNode2, platform: platform2, rankings: rankings2, configs: configs2, showToast: showToast2, refresh, busy, selectedIds, editor, openDialog: openDialog2, copyText: copyText2, toggleSelection: toggleSelection2, rowForModel: rowForModel2 }) {
   const find = (selector) => document.querySelector(selector);
   const top = find(".plugin-bar");
   const sidebar = find(".sidebar");
@@ -19281,22 +19470,18 @@ function mount({ ui: ui2, icon: icon2, node: node2, platform: platform2, ranking
   const modeSwitch = find(".mode-switch");
   top.prepend(modeSwitch);
   const actions = find(".plugin-actions");
-  actions.append(find(".launch-bar"), ui2.startTest, ui2.auditStart);
+  actions.append(find(".launch-bar"), ui2.startTest);
   const reload = document.getElementById("refresh");
+  const intelligence = intelligenceView({ ui: ui2, icon: icon2, node: node2, svgNode: svgNode2, platform: platform2, configs: configs2, selectedIds, showToast: showToast2, update });
   const fingerprint = fingerprintView({ ui: ui2, icon: icon2, node: node2, platform: platform2, configs: configs2, selectedIds, showToast: showToast2, update });
   const modes2 = [...modeSwitch.querySelectorAll('input[name="mode"]')];
   const indicator = node2("span", "mode-indicator");
   indicator.setAttribute("aria-hidden", "true");
   modeSwitch.append(indicator);
-  const auditLabel = node2("strong", "audit-target");
-  const auditMark = node2("span", "provider-icon");
-  const auditIdentity = node2("div", "audit-target-info");
-  auditIdentity.append(auditMark, auditLabel);
-  find(".audit-config").replaceWith(auditIdentity);
   reload.append(icon2("rotate-ccw"));
   let refreshing = false;
   reload.addEventListener("click", async () => {
-    if (refreshing || busy() || fingerprint.busy()) return;
+    if (refreshing || busy() || fingerprint.busy() || intelligence.busy()) return;
     refreshing = true;
     reload.setAttribute("aria-busy", "true");
     update();
@@ -19376,14 +19561,9 @@ function mount({ ui: ui2, icon: icon2, node: node2, platform: platform2, ranking
     if (!missing.hidden) missing.textContent = selectedOnly && !picked ? "\u6682\u65E0\u5DF2\u9009\u6A21\u578B\uFF0C\u8BF7\u5728\u300C\u5168\u90E8\u300D\u4E2D\u52FE\u9009\u3002" : "\u6CA1\u6709\u5339\u914D\u7684\u6A21\u578B";
   }
   function update() {
-    const audit = ui2.modeAudit.checked;
-    const fixed = fingerprint.busy() || ui2.auditStart.dataset.stopping === "true";
-    reload.disabled = refreshing || busy() || fingerprint.busy();
-    for (const radio of [ui2.modePelican, ui2.modeCandy]) {
-      radio.disabled = fixed || busy() && !radio.checked;
-    }
-    ui2.modeAudit.disabled = ui2.startTest.dataset.stopping === "true" || fingerprint.busy();
-    fingerprint.radio.disabled = busy();
+    const running = busy() || fingerprint.busy() || intelligence.busy();
+    reload.disabled = refreshing || running;
+    for (const radio of modes2) radio.disabled = running && !radio.checked;
     for (const [index, input] of modes2.entries()) {
       input.closest(".mode-option").classList.toggle("is-current", input.checked);
       if (input.checked && indicator.style.getPropertyValue("--mode-index") !== String(index)) {
@@ -19391,30 +19571,17 @@ function mount({ ui: ui2, icon: icon2, node: node2, platform: platform2, ranking
         indicator.style.setProperty("--mode-index", String(index));
       }
     }
-    const running = busy() || fingerprint.busy();
     updatePrompt(running);
     sidebar.dataset.running = String(running);
-    ui2.batchSettings.hidden = audit;
-    if (audit) {
-      const target = activeAudit() || configs2().find((c) => c.id === ui2.auditConfig.value);
-      auditMark.hidden = !target;
-      if (target) renderProviderMark(auditMark, platform2.directory.get(target.model), platform2, node2, icon2);
-      auditLabel.title = target?.model || "";
-      const label = target ? platform2.targetLabel(target) : "\u8BF7\u9009\u62E9\u4F53\u68C0\u76EE\u6807";
-      if (auditLabel.textContent !== label) auditLabel.textContent = label;
-    }
     for (const row of ui2.modelsList.querySelectorAll(".model-choice")) {
       const input = row.querySelector("input");
       const id = row.dataset.configId;
-      const checked = audit ? ui2.auditConfig.value === id : selectedIds().has(id);
-      if (input.type !== (audit ? "radio" : "checkbox")) {
-        input.type = audit ? "radio" : "checkbox";
-        input.name = audit ? "auditTarget" : "";
-      }
+      const checked = selectedIds().has(id);
       input.checked = checked;
       row.classList.toggle("is-selected", checked);
     }
     fingerprint.render();
+    intelligence.render();
     filter();
     selectionUndo.sync();
   }
@@ -19429,34 +19596,13 @@ function mount({ ui: ui2, icon: icon2, node: node2, platform: platform2, ranking
     update();
   }).observe(ui2.modelsList, { childList: true });
   new MutationObserver(update).observe(ui2.startTest, { attributes: true, attributeFilter: ["data-stopping"] });
-  new MutationObserver(update).observe(ui2.auditStart, { attributes: true, attributeFilter: ["data-stopping"] });
   ui2.batchSettings.classList.replace("sidebar-secondary", "icon-button");
   ui2.batchSettings.replaceChildren(icon2("settings-2"));
   ui2.batchSettings.title = "\u6279\u91CF\u8BBE\u7F6E";
   ui2.batchSettings.setAttribute("aria-label", "\u6279\u91CF\u8BBE\u7F6E");
   const settings2 = mountSettings({ ui: ui2, node: node2, icon: icon2, platform: platform2, openDialog: openDialog2, copyText: copyText2 });
-  ui2.modelsList.addEventListener("change", (event) => {
-    if (!ui2.modeAudit.checked || !event.target.matches('input[type="radio"]')) return;
-    event.stopPropagation();
-    ui2.auditConfig.value = event.target.closest(".model-choice").dataset.configId;
-    platform2.rememberAuditChoice(ui2.auditConfig.value);
-    ui2.auditConfig.dispatchEvent(new Event("change"));
-    update();
-  }, true);
   ui2.modePelican.addEventListener("change", update);
   ui2.modeCandy.addEventListener("change", update);
-  ui2.modeAudit.addEventListener("change", () => {
-    if (platform2.auditChoice) ui2.auditConfig.value = platform2.auditChoice;
-    else if (selectedIds().size === 1) ui2.auditConfig.value = [...selectedIds()][0];
-    else if (!selectedIds().has(ui2.auditConfig.value) && selectedIds().size) ui2.auditConfig.value = [...selectedIds()][0];
-    else if (!selectedIds().size && ui2.auditConfig.value.startsWith("acct-")) {
-      ui2.auditConfig.value = configs2().find((c) => !c.id.startsWith("acct-"))?.id || "";
-    }
-    ui2.auditConfig.dispatchEvent(new Event("change"));
-    update();
-  });
-  find(".audit-intro p").textContent = "\u8BC4\u4F30\u6A21\u578B\u7ECF Magpie \u7684\u63A5\u53E3\u8868\u73B0\u3002\u6309\u9002\u7528\u9879\u6298\u7B97\u4E3A\u767E\u5206\u5236\uFF0C\u672C\u673A\u7F51\u5173\u9274\u6743\u5355\u5217\uFF0C\u4E0D\u8BA1\u5206\u3002";
-  find(".audit-score-label").textContent = "\u63A5\u53E3\u8BC4\u5206";
   const updatePrompt = promptEditor({ editor, ui: ui2, icon: icon2, node: node2, openDialog: openDialog2 });
   for (const section of document.querySelectorAll(".task-info, .prompt-disclosure, .form-disclosure, .reasoning-disclosure")) {
     animateDisclosure(section);
@@ -19467,7 +19613,7 @@ function mount({ ui: ui2, icon: icon2, node: node2, platform: platform2, ranking
   ui2.emptyAddModel.remove();
   const { drawingPreview, openDrawing: openDrawing2, updateDrawing: updateDrawing2 } = mountDrawingView({ ui: ui2, node: node2, icon: icon2, openDialog: openDialog2, platform: platform2, copyText: copyText2 });
   workspace.append(rankings2.panel);
-  mountTimeline(workspace, { platform: platform2, node: node2, icon: icon2, drawingPreview, rankings: rankings2 });
+  mountTimeline(workspace, { platform: platform2, node: node2, icon: icon2, drawingPreview, rankings: rankings2, intelligence });
   update();
   document.body.classList.add("ready");
   document.getElementById("loading").remove();
@@ -19475,7 +19621,7 @@ function mount({ ui: ui2, icon: icon2, node: node2, platform: platform2, ranking
 }
 
 // magpie/ranking-view.js
-var qualityLabels = { candy: "\u6B63\u786E\u7387", audit: "\u63A5\u53E3\u8BC4\u5206", fingerprint: "\u6307\u7EB9\u8D28\u91CF" };
+var qualityLabels = { candy: "\u6B63\u786E\u7387", intelligence: "\u6B63\u786E\u7387", audit: "\u63A5\u53E3\u8BC4\u5206", fingerprint: "\u6307\u7EB9\u8D28\u91CF" };
 var qualityRules = {
   candy: "\u7B54\u5BF9\u5F97 70 \u5206\uFF0C\u7B54\u9519\u5F97 0 \u5206\u3002\u7A7A\u7B54\u6848\u548C\u8BF7\u6C42\u5931\u8D25\u603B\u5206\u4E3A 0\u3002\u81EA\u5B9A\u4E49\u9898\u548C\u65E0\u6CD5\u5224\u5B9A\u7684\u7B54\u6848\u4E0D\u8BA1\u5206\u3002",
   audit: "\u63A5\u53E3\u8BC4\u5206\u6298\u7B97\u4E3A 70 \u5206\u3002\u8017\u65F6\u548C\u7528\u91CF\u53D6\u9996\u6B21\u6210\u529F\u7684\u8FDE\u901A\u6027\u68C0\u67E5\uFF0C\u672A\u5B8C\u6210\u7684\u4F53\u68C0\u4E0D\u8BA1\u5206\u3002",
@@ -19483,6 +19629,7 @@ var qualityRules = {
 };
 var count2 = (n) => Math.round(n).toLocaleString("zh-CN");
 function scoreRule(kind, benchmark) {
+  if (kind === "intelligence") return "\u6BCF\u9898\u7B49\u6743\uFF0C\u6B63\u786E\u7387\u6298\u7B97\u4E3A\u767E\u5206\u5236\u3002\u4EC5\u5B8C\u6574\u4F5C\u7B54\u7684\u76EE\u6807\u53C2\u4E0E\u6392\u540D\uFF0C\u8017\u65F6\u548C Token \u5355\u5217\u3002\u540C\u4E00\u4F9B\u5E94\u5546\u7684\u540C\u6B3E\u6A21\u578B\u5408\u5E76\u8D26\u53F7\uFF0C\u5386\u53F2\u603B\u699C\u5BF9\u5404\u6863\u8BD5\u5377\u7684\u5F97\u5206\u53D6\u5E73\u5747\u3002";
   const grouping = "\u540C\u4E00\u4F9B\u5E94\u5546\u7684\u540C\u6B3E\u6A21\u578B\u5408\u5E76\u8D26\u53F7\uFF0C\u6309\u5747\u5206\u6392\u540D\u3002\u5355\u9879\u91CD\u6D4B\u53EA\u66FF\u6362\u672C\u6B21\u5BF9\u5E94\u7ED3\u679C\uFF0C\u5386\u53F2\u603B\u699C\u4FDD\u7559\u6BCF\u6B21\u5F97\u5206\u3002";
   if (kind === "pelican") return "\u6BCF\u5F20\u56FE\u53EF\u8BC4 1 \u81F3 5 \u661F\uFF0C\u518D\u70B9\u4E00\u6B21\u5F53\u524D\u661F\u7EA7\u5373\u53EF\u6E05\u9664\u3002\u672A\u8BC4\u5206\u7684\u56FE\u7247\u4E0D\u53C2\u4E0E\u5747\u5206\u3002" + grouping;
   return qualityRules[kind] + "\u8017\u65F6\u5360 20 \u5206\uFF0CToken \u7528\u91CF\u5360 10 \u5206\u3002\u4E24\u9879\u5747\u6309\u6743\u91CD \xD7 \u57FA\u51C6 \xF7\uFF08\u57FA\u51C6 + \u5B9E\u6D4B\u503C\uFF09\u8BA1\u5206\uFF0C\u57FA\u51C6\u5206\u522B\u4E3A " + benchmark.ms / 1e3 + " \u79D2\u548C " + count2(benchmark.tokens) + " Tokens\u3002\u7F3A\u5931\u9879\u4E0D\u8BA1\u6743\u91CD\uFF0C\u6309\u5269\u4F59\u9879\u6298\u7B97\u4E3A\u767E\u5206\u5236\u3002" + grouping;
@@ -19531,7 +19678,7 @@ function createRankings({ platform: platform2, node: node2, icon: icon2, showToa
     const rows = historical ? data.history : data.current;
     const table = node2("table", "rank-table");
     table.setAttribute("aria-label", historical ? "\u5386\u53F2\u603B\u699C" : "\u672C\u6B21\u53C2\u4E0E");
-    const columns = ["\u6392\u540D", "\u6A21\u578B", "\u4F9B\u5E94\u5546", art ? "\u5DF2\u8BC4" : "\u8BA1\u5206", art ? "\u5E73\u5747\u661F\u7EA7" : "\u7EFC\u5408\u5206"];
+    const columns = ["\u6392\u540D", "\u6A21\u578B", "\u4F9B\u5E94\u5546", art ? "\u5DF2\u8BC4" : "\u8BA1\u5206", art ? "\u5E73\u5747\u661F\u7EA7" : kind === "intelligence" ? "\u667A\u529B\u5F97\u5206" : "\u7EFC\u5408\u5206"];
     const labels2 = table.createTHead().insertRow();
     for (const column of columns) {
       const th = node2("th", "", column);
@@ -19570,7 +19717,7 @@ function createRankings({ platform: platform2, node: node2, icon: icon2, showToa
         const facts = metrics.insertCell();
         facts.colSpan = 5;
         const values = [qualityLabels[kind] + " " + Number(row.quality.toFixed(1)) + (kind === "audit" ? " \u5206" : "%")];
-        if (row.ms != null) values.push("\u5E73\u5747\u8017\u65F6 " + formatFirstTokenDelay(row.ms));
+        if (row.ms != null) values.push((kind === "intelligence" ? "\u6BCF\u9898\u8017\u65F6 " : "\u5E73\u5747\u8017\u65F6 ") + formatFirstTokenDelay(row.ms));
         if (row.tokens != null) values.push("\u5E73\u5747 " + count2(row.tokens) + " Tokens");
         facts.append(...values.map((value) => node2("span", "", value)));
       }
@@ -19746,9 +19893,7 @@ var KEYS = {
   history: "apicheck.answerHistory.v1",
   theme: "apicheck.theme",
   measurements: "apicheck.measurements.v1",
-  experiment: "apicheck.lastExperiment.v1",
-  lastAudit: "apicheck.lastAudit.v1",
-  auditRanking: "apicheck.auditRanking.v1"
+  experiment: "apicheck.lastExperiment.v1"
 };
 var $2 = (id) => document.getElementById(id);
 var ui = Object.fromEntries([
@@ -19848,25 +19993,8 @@ var ui = Object.fromEntries([
   "outputPrice",
   "modePelican",
   "modeCandy",
-  "modeAudit",
-  "compareView",
-  "auditView",
-  "auditConfig",
-  "auditStart",
-  "auditEstimate",
-  "auditStatus",
-  "auditProgress",
-  "auditGrade",
-  "auditScore",
-  "auditCoverage",
-  "auditLevel",
-  "auditDescription",
-  "auditIdentity",
-  "auditRisks",
-  "auditAdvice",
-  "auditMeta",
-  "auditExport",
-  "auditChecks"
+  "modeIntelligence",
+  "compareView"
 ].map((id) => [id, $2(id)]));
 var platform = await openWorkspace(KEYS);
 var rankings = createRankings({ platform, node, icon, showToast });
@@ -19934,9 +20062,6 @@ var freshHistory = /* @__PURE__ */ new Map();
 var historyTipAnchor = null;
 var historyTipTimer = null;
 var historyPointer = "mouse";
-var auditRun = null;
-var auditNotice = "";
-var auditReport = normalizeAuditReport(storage.read(KEYS.lastAudit));
 function isTesting() {
   return Boolean(experiment || activeRuns.hasActive());
 }
@@ -19960,10 +20085,10 @@ function recordMeasurement(result, config) {
   measurements = appendMeasurement(measurements, entry);
   if (!storage.set(KEYS.measurements, measurements)) showToast("\u7528\u91CF\u8BB0\u5F55\u672A\u80FD\u4FDD\u5B58\uFF0C\u8BF7\u68C0\u67E5\u6D4F\u89C8\u5668\u5B58\u50A8\u7A7A\u95F4");
 }
-function node(tag, className = "", text3 = "") {
+function node(tag, className = "", text2 = "") {
   const element = document.createElement(tag);
   if (className) element.className = className;
-  if (text3) element.textContent = text3;
+  if (text2) element.textContent = text2;
   return element;
 }
 function icon(name) {
@@ -20012,13 +20137,6 @@ function openDialog(dialog, focus = null) {
     dialog.showModal();
   }
   if (focus) focus.focus();
-}
-function hostName(value) {
-  try {
-    return new URL(value).host;
-  } catch {
-    return "\u672A\u8BBE\u7F6E\u5730\u5740";
-  }
 }
 function saveConfigs(next) {
   if (!storage.set(KEYS.configs, next)) throw new Error("\u6D4F\u89C8\u5668\u65E0\u6CD5\u4FDD\u5B58\u914D\u7F6E\uFF0C\u8BF7\u68C0\u67E5\u5B58\u50A8\u6743\u9650\u6216\u5269\u4F59\u7A7A\u95F4");
@@ -20110,7 +20228,6 @@ function renderModels() {
   });
   ui.modelsList.scrollTop = scrollTop;
   if (focusedId) rowForModel(focusedId)?.querySelector("input")?.focus({ preventScroll: true });
-  renderAuditConfigs();
   updateControls();
 }
 function verdictBadge(result) {
@@ -20483,9 +20600,9 @@ function updateRowAnswer(elements, result) {
   elements.hasDrawing = svgTest && Boolean(extractSvgOutput(result.text));
   if (result.text) {
     const value = svgTest ? elements.hasDrawing ? "SVG \u5DF2\u751F\u6210" : result.loading ? "\u6B63\u5728\u7ED8\u5236\u2026" : "\u65E0\u5B8C\u6574 SVG" : answer ?? result.text;
-    const text3 = node("span", `answer-value${answer === null ? " is-text" : ""}`, value);
-    text3.title = result.text;
-    elements.answer.replaceChildren(text3);
+    const text2 = node("span", `answer-value${answer === null ? " is-text" : ""}`, value);
+    text2.title = result.text;
+    elements.answer.replaceChildren(text2);
   } else {
     const issue = modelIssue(result.error);
     const placeholder = node("span", "answer-placeholder", result.loading ? "\u7B49\u5F85\u56DE\u7B54\u2026" : issue?.label || (result.error ? "\u8BF7\u6C42\u5931\u8D25" : result.pending ? "\u5C1A\u672A\u8FD0\u884C" : "\u65E0\u7B54\u6848"));
@@ -21082,247 +21199,6 @@ function clearResults() {
     renderResults();
   } });
 }
-var AUDIT_STATUS_ICONS = { pass: "circle-check", warn: "triangle-alert", fail: "circle-x", skip: "circle-minus", info: "info", running: "loader-circle", idle: "circle" };
-function setMode(mode, { updateHash = true } = {}) {
-  const next = mode === "audit" ? "audit" : "compare";
-  document.body.dataset.mode = next;
-  ui.compareView.hidden = next !== "compare";
-  ui.auditView.hidden = next !== "audit";
-  ui.modePelican.checked = next === "compare" && BENCHMARK2 === SVG_BENCHMARK2;
-  ui.modeCandy.checked = next === "compare" && BENCHMARK2 === CANDY_BENCHMARK;
-  ui.modeAudit.checked = next === "audit";
-  document.querySelectorAll("[data-mode-link]").forEach((link) => {
-    if (link.dataset.modeLink === next) link.setAttribute("aria-current", "page");
-    else link.removeAttribute("aria-current");
-  });
-  const hash = next === "audit" ? "#audit" : "#compare";
-}
-function auditTarget() {
-  return configs.find((config) => config.id === ui.auditConfig.value) || null;
-}
-function renderAuditConfigs() {
-  const current = ui.auditConfig.value;
-  const fallback = configs.find((config) => selected.has(config.id)) || configs[0];
-  const chosen = configs.some((config) => config.id === current) ? current : fallback?.id || "";
-  if (!configs.length) {
-    const option = node("option", "", "Magpie \u6682\u65E0\u6A21\u578B");
-    option.value = "";
-    ui.auditConfig.replaceChildren(option);
-  } else {
-    ui.auditConfig.replaceChildren(...configs.map((config) => {
-      const option = node("option", "", `${config.name} \xB7 ${config.model || "\u672A\u8BBE\u7F6E\u6A21\u578B"}`);
-      option.value = config.id;
-      return option;
-    }));
-  }
-  ui.auditConfig.value = platform.auditChoice ?? chosen;
-  updateAuditControls();
-}
-function updateAuditControls() {
-  const running = Boolean(auditRun);
-  const target = auditTarget();
-  ui.auditConfig.disabled = running || !configs.length;
-  ui.auditStart.disabled = !running && !target;
-  ui.auditStart.dataset.stopping = String(running);
-  const label = running ? "\u505C\u6B62\u4F53\u68C0" : "\u5F00\u59CB\u4F53\u68C0";
-  ui.auditStart.setAttribute("aria-label", label);
-  ui.auditStart.title = running ? "\u505C\u6B62\u4F53\u68C0\uFF08Esc\uFF09" : "\u5F00\u59CB\u4F53\u68C0\uFF08\u2318 / Ctrl + Enter\uFF09";
-  ui.auditStart.replaceChildren(icon(running ? "square" : "stethoscope"), node("span", "", label));
-  const config = running ? auditRun.config : target;
-  if (config) {
-    const estimate = estimateAuditRequests(config.wire);
-    const range = estimate.min === estimate.max ? String(estimate.min) : `${estimate.min}\u2013${estimate.max}`;
-    ui.auditEstimate.replaceChildren(
-      node("span", "", "\u9884\u8BA1 "),
-      node("strong", "", range),
-      node("span", "", ` \u6B21\u4E0A\u6E38\u8BF7\u6C42 \xB7 \u542B 1 \u6B21\u672C\u673A\u9274\u6743\u89C2\u6D4B \xB7 \u7ECF Magpie \u7F51\u5173`)
-    );
-  } else ui.auditEstimate.textContent = "\u8BF7\u5148\u5728 Magpie \u4E2D\u6DFB\u52A0\u6A21\u578B\u3002";
-  ui.auditExport.disabled = running || !auditReport;
-}
-function auditCheckCard(item, check, { running = false, fresh = false } = {}) {
-  const status = check?.status || (running ? "running" : "idle");
-  const card = node("article", fresh ? "check-card is-fresh" : "check-card");
-  card.dataset.status = status;
-  const iconBox = node("span", "check-icon");
-  iconBox.append(icon(item.icon));
-  const weight = check?.weight ?? item.weight;
-  const head = node("div", "check-card-head");
-  head.append(iconBox, node("h4", "check-title", check?.title || item.title), node("span", "check-weight mono", weight > 0 ? `${weight} \u5206` : "\u4EC5\u4FE1\u606F"));
-  const badge = node("span", "check-status");
-  badge.append(icon(AUDIT_STATUS_ICONS[status] || "circle"), node("span", "", AUDIT_STATUS_LABELS[status] || status));
-  const evidence = check?.evidence || (running ? "\u6B63\u5728\u7B49\u5F85\u4E0A\u6E38\u54CD\u5E94\u2026" : check?.description || item.description);
-  card.append(head, badge, node("p", "check-evidence", evidence));
-  if (check?.details?.length) {
-    const list = node("ul", "check-details");
-    list.append(...check.details.slice(0, 4).map((detail) => node("li", "", detail)));
-    card.append(list);
-  }
-  if (check) {
-    const tags = node("div", "check-tags");
-    tags.append(
-      node("span", "", AUDIT_VERIFICATION_LABELS[check.verification] || "\u672A\u77E5"),
-      node("span", "", `\u7F6E\u4FE1\u5EA6 ${AUDIT_CONFIDENCE_LABELS[check.confidence] || "\u4F4E"}`)
-    );
-    card.append(tags);
-  }
-  return card;
-}
-function renderAudit(freshId = null) {
-  keepWorkspacePosition(ui.auditView, () => paintAudit(freshId));
-}
-function paintAudit(freshId) {
-  const running = Boolean(auditRun);
-  const report = running ? null : gatewayReport(auditReport);
-  const checks = running ? auditRun.checks : report?.checks || [];
-  const byId = new Map(checks.map((check) => [check.id, check]));
-  const pending = running ? AUDIT_CHECKS.find((item) => !byId.has(item.id)) : null;
-  gatewayChecks.forEach((item, index) => {
-    const check = byId.get(item.id);
-    const current = ui.auditChecks.children[index];
-    const probing = pending?.id === item.id;
-    if (current && current.check === check && current.probing === probing) return;
-    const card = auditCheckCard(item, check, { running: probing, fresh: freshId === item.id });
-    if (current) {
-      current.className = card.className;
-      current.dataset.status = card.dataset.status;
-      current.replaceChildren(...card.children);
-    } else ui.auditChecks.append(card);
-    const mounted = current || card;
-    mounted.check = check;
-    mounted.probing = probing;
-  });
-  const done = running ? checks.length : report ? AUDIT_CHECKS.length : 0;
-  ui.auditProgress.setAttribute("aria-valuenow", String(done));
-  ui.auditProgress.style.setProperty("--progress", String(done / AUDIT_CHECKS.length));
-  ui.auditProgress.dataset.state = running ? "running" : report ? report.summary.level === "incomplete" ? "error" : "done" : "idle";
-  const risks = report ? auditRisks(report) : [];
-  if (running) {
-    ui.auditGrade.querySelector("span").textContent = "\u2026";
-    ui.auditGrade.dataset.grade = "pending";
-    ui.auditGrade.style.setProperty("--score", String(Math.round(done / AUDIT_CHECKS.length * 100)));
-    ui.auditScore.textContent = "\u2014";
-    ui.auditCoverage.textContent = `\u5DF2\u5B8C\u6210 ${done} / ${AUDIT_CHECKS.length}`;
-    ui.auditLevel.textContent = AUDIT_LEVEL_LABELS.running;
-    ui.auditLevel.dataset.level = "running";
-    ui.auditDescription.textContent = `\u6B63\u5728\u68C0\u6D4B ${auditRun.config.name} \xB7 ${hostName(auditRun.config.baseUrl)}`;
-    ui.auditIdentity.textContent = "\u8EAB\u4EFD\u672A\u9A8C\u8BC1";
-    ui.auditAdvice.textContent = "\u4F53\u68C0\u8FDB\u884C\u4E2D\uFF0C\u53EF\u968F\u65F6\u6309 Esc \u6216\u70B9\u51FB\u505C\u6B62\u3002";
-    ui.auditMeta.textContent = `${auditRun.config.model} \xB7 \u5F00\u59CB\u4E8E ${formatHistoryTime(auditRun.startedAt)}`;
-  } else if (report) {
-    const { summary, target } = report;
-    const grade = auditGrade(summary);
-    ui.auditGrade.querySelector("span").textContent = grade;
-    ui.auditGrade.dataset.grade = grade;
-    ui.auditGrade.style.setProperty("--score", String(summary.level === "incomplete" ? 0 : summary.overallScore));
-    ui.auditScore.textContent = String(summary.overallScore);
-    ui.auditCoverage.textContent = coverageNote(report, auditReport);
-    ui.auditLevel.textContent = summary.label || AUDIT_LEVEL_LABELS[summary.level];
-    ui.auditLevel.dataset.level = summary.level;
-    ui.auditDescription.textContent = summary.description;
-    ui.auditIdentity.textContent = summary.identityLabel;
-    ui.auditAdvice.textContent = summary.level === "incomplete" ? "\u8BF7\u5728 Magpie \u4E2D\u6838\u5BF9\u4F9B\u5E94\u5546\u72B6\u6001\u3001\u6A21\u578B\u548C\u7F51\u5173\u534F\u8BAE\u3002" : auditAdvice(summary.level);
-    ui.auditMeta.textContent = [target.model, target.wire || "\u534F\u8BAE\u672A\u786E\u5B9A", formatHistoryTime(report.completedAt)].filter(Boolean).join(" \xB7 ");
-  } else {
-    ui.auditGrade.querySelector("span").textContent = "\u2014";
-    ui.auditGrade.dataset.grade = "\u2014";
-    ui.auditGrade.style.setProperty("--score", "0");
-    ui.auditScore.textContent = "\u2014";
-    ui.auditCoverage.textContent = "\u8BC4\u5206\u8986\u76D6 \u2014";
-    ui.auditLevel.textContent = AUDIT_LEVEL_LABELS.idle;
-    ui.auditLevel.dataset.level = "idle";
-    ui.auditDescription.textContent = "\u5C1A\u672A\u8FD0\u884C\u4F53\u68C0\u3002\u62A5\u544A\u548C\u68C0\u67E5\u4F9D\u636E\u4FDD\u5B58\u5728\u672C\u673A\u3002";
-    ui.auditIdentity.textContent = "\u8EAB\u4EFD\u672A\u9A8C\u8BC1";
-    ui.auditAdvice.textContent = auditAdvice("idle");
-    ui.auditMeta.textContent = "\u6682\u65E0\u62A5\u544A";
-  }
-  if (risks.length) {
-    ui.auditRisks.replaceChildren(...risks.map((risk) => {
-      const item = node("li", "risk-item");
-      item.dataset.status = risk.status;
-      item.append(node("strong", "", risk.title), node("span", "risk-points", risk.deducted > 0 ? `\u2212${risk.deducted}` : AUDIT_STATUS_LABELS[risk.status] || ""));
-      if (risk.reason) item.append(node("span", "risk-reason", risk.reason));
-      return item;
-    }));
-  } else ui.auditRisks.replaceChildren(node("li", "risk-empty", running ? "\u7B49\u5F85\u4F53\u68C0\u5B8C\u6210\u2026" : report ? "\u6CA1\u6709\u6263\u5206\u9879\u3002" : "\u8FD0\u884C\u4F53\u68C0\u540E\u663E\u793A\u6263\u5206\u6700\u591A\u7684\u9879\u76EE\u3002"));
-  if (running) ui.auditStatus.textContent = pending ? `\u6B63\u5728\u68C0\u6D4B ${done + 1} / ${AUDIT_CHECKS.length} \xB7 ${pending.title}` : "\u6B63\u5728\u6C47\u603B\u62A5\u544A\u2026";
-  else if (auditNotice) ui.auditStatus.textContent = auditNotice;
-  else if (report) ui.auditStatus.textContent = `\u6700\u8FD1\u62A5\u544A \xB7 ${report.target.model} \xB7 ${formatHistoryTime(report.completedAt)}`;
-  else ui.auditStatus.textContent = "\u9009\u62E9\u914D\u7F6E\u540E\u5F00\u59CB\u4F53\u68C0";
-  updateAuditControls();
-}
-async function startAudit() {
-  if (auditRun) {
-    stopAudit();
-    return;
-  }
-  if ([...document.querySelectorAll("dialog")].some((dialog) => dialog.open)) return;
-  const config = auditTarget();
-  if (!config) {
-    showToast("\u8BF7\u5148\u6DFB\u52A0\u5E76\u9009\u62E9\u4E00\u4E2A\u6A21\u578B\u914D\u7F6E");
-    return;
-  }
-  if (!config.model) {
-    showToast("\u8BE5\u914D\u7F6E\u7F3A\u5C11\u6A21\u578B\u540D\u79F0\uFF0C\u8BF7\u5148\u7F16\u8F91\u914D\u7F6E");
-    return;
-  }
-  if (!config.apiKey || config.apiKey.trim().length < 8) {
-    showToast("\u8BE5\u914D\u7F6E\u7684 API Key \u65E0\u6548\uFF0C\u8BF7\u5148\u7F16\u8F91\u914D\u7F6E");
-    return;
-  }
-  const snap = { ...config };
-  const run = { controller: new AbortController(), config: snap, checks: [], startedAt: Date.now() };
-  auditRun = run;
-  auditNotice = "";
-  renderAudit();
-  const redact = (value) => value ? redactError(value, [snap]).split(snap.baseUrl).join(hostName(snap.baseUrl)) : "";
-  try {
-    const response = await fetch2("/api/audit", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id: snap.id, baseUrl: snap.baseUrl, apiKey: snap.apiKey, model: snap.model, wire: snap.wire, reasoningEffort: snap.reasoningEffort }),
-      signal: run.controller.signal
-    });
-    await readComparisonStream(response, (event) => {
-      if (event.type === "start") platform.refreshRankings();
-      if (auditRun !== run) return;
-      if (event.type === "check") {
-        const check = sanitizeAuditCheck(event.check, redact);
-        if (!check) return;
-        run.checks = [...run.checks.filter((item) => item.id !== check.id), check];
-        renderAudit(check.id);
-      } else if (event.type === "complete") {
-        const report = createAuditReport({ config: snap, summary: event.summary, checks: event.checks, wire: event.wire, completedAt: (/* @__PURE__ */ new Date()).toISOString(), redact });
-        if (!report) throw new Error("\u4F53\u68C0\u62A5\u544A\u683C\u5F0F\u65E0\u6548");
-        auditReport = report;
-        if (!storage.set(KEYS.lastAudit, report)) showToast("\u6D4F\u89C8\u5668\u65E0\u6CD5\u4FDD\u5B58\u4F53\u68C0\u62A5\u544A\uFF0C\u8BF7\u68C0\u67E5\u5B58\u50A8\u7A7A\u95F4");
-        showToast(report.summary.level === "incomplete" ? "\u4F53\u68C0\u672A\u5B8C\u6210\uFF1A\u8FDE\u63A5\u5931\u8D25" : `\u4F53\u68C0\u5B8C\u6210 \xB7 ${auditGrade(report.summary)} \xB7 ${report.summary.overallScore} \u5206`);
-      }
-    }, { isActive: () => auditRun === run, signal: run.controller.signal });
-  } catch (error) {
-    if (auditRun === run) {
-      auditNotice = `\u4F53\u68C0\u4E2D\u65AD\uFF1A${redact(error?.message || String(error)) || "\u672A\u77E5\u9519\u8BEF"}`;
-      showToast(auditNotice);
-    }
-  } finally {
-    platform.refreshTimeline();
-    if (auditRun === run) auditRun = null;
-    renderAudit();
-  }
-}
-function stopAudit() {
-  const run = auditRun;
-  if (!run) return;
-  auditRun = null;
-  run.controller.abort();
-  auditNotice = "\u4F53\u68C0\u5DF2\u505C\u6B62\uFF0C\u672A\u751F\u6210\u65B0\u62A5\u544A";
-  renderAudit();
-  showToast(auditNotice);
-}
-function exportAudit() {
-  if (!auditReport) return;
-  return platform.exportFile("audit", createAuditExport(auditReport), showToast);
-}
 ui.addModel.addEventListener("click", () => editModel());
 ui.emptyAddModel.addEventListener("click", () => editModel());
 ui.modelForm.addEventListener("submit", submitModel);
@@ -21427,46 +21303,24 @@ document.querySelectorAll("dialog").forEach((dialog) => {
 });
 document.addEventListener("keydown", (event) => {
   if (event.isComposing || [...document.querySelectorAll("dialog")].some((dialog) => dialog.open)) return;
-  if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && document.body?.dataset.mode !== "audit") {
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && document.body.dataset.mode === "compare") {
     event.preventDefault();
     void startExperiment();
   }
-  if (event.key === "Escape" && isTesting() && document.body?.dataset.mode !== "audit") {
+  if (event.key === "Escape" && isTesting() && document.body.dataset.mode === "compare") {
     event.preventDefault();
     stopTests();
   } else if (event.key === "Escape" && historyTipAnchor) hideHistoryTip();
 });
 window.addEventListener("pagehide", saveResults);
-document.addEventListener("keydown", (event) => {
-  if (event.isComposing || document.body.dataset.mode !== "audit" || [...document.querySelectorAll("dialog")].some((dialog) => dialog.open)) return;
-  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-    event.preventDefault();
-    void startAudit();
-  } else if (event.key === "Escape" && auditRun) {
-    event.preventDefault();
-    stopAudit();
-  }
-});
-for (const radio of [ui.modePelican, ui.modeCandy, ui.modeAudit]) {
+for (const radio of [ui.modePelican, ui.modeCandy]) {
   radio.addEventListener("change", () => {
     if (!radio.checked) return;
-    if (radio !== ui.modeAudit) switchBenchmark(radio === ui.modePelican ? SVG_BENCHMARK2 : CANDY_BENCHMARK);
-    setMode(radio.value);
+    document.body.dataset.mode = "compare";
+    ui.compareView.hidden = false;
+    switchBenchmark(radio === ui.modePelican ? SVG_BENCHMARK2 : CANDY_BENCHMARK);
   });
 }
-document.querySelectorAll("[data-mode-link]").forEach((link) => link.addEventListener("click", (event) => {
-  event.preventDefault();
-  setMode(link.dataset.modeLink);
-  $2("workspace").scrollIntoView({ block: "start" });
-}));
-window.addEventListener("hashchange", () => {
-  if (location.hash === "#audit" || location.hash === "#compare") setMode(location.hash.slice(1), { updateHash: false });
-});
-ui.auditStart.addEventListener("click", () => {
-  void startAudit();
-});
-ui.auditExport.addEventListener("click", exportAudit);
-ui.auditConfig.addEventListener("change", updateAuditControls);
 ui.testRows.addEventListener("pointerdown", (event) => {
   historyPointer = event.pointerType || "mouse";
 });
@@ -21514,8 +21368,9 @@ if (storage.get(KEYS.history) === null && !BENCHMARK2.custom && restored?.prompt
 renderBenchmark();
 renderModels();
 renderResults();
-renderAudit();
-setMode(location.hash === "#audit" ? "audit" : "compare", { updateHash: false });
+document.body.dataset.mode = "compare";
+ui.modePelican.checked = BENCHMARK2 === SVG_BENCHMARK2;
+ui.modeCandy.checked = BENCHMARK2 === CANDY_BENCHMARK;
 async function refreshModels() {
   await platform.refresh();
   const previous = new Map(configs.map((c) => [c.id, c]));
@@ -21524,12 +21379,7 @@ async function refreshModels() {
   const removed = [...selected].filter((id) => !available.has(id));
   selected = rememberedSelection();
   if (removed.length) saveSelection();
-  const oldTarget = ui.auditConfig.value;
   renderModels();
-  if (oldTarget && !available.has(oldTarget)) {
-    ui.auditConfig.value = "";
-    updateAuditControls();
-  }
   return removed.length;
 }
 var updateDetail = mountResultDetail({ ui, node, icon, platform, formatCount, formatMoney, verdictBadge });
@@ -21537,6 +21387,7 @@ var { openDrawing, updateDrawing, rememberDeselection, settings } = mount({
   ui,
   icon,
   node,
+  svgNode,
   platform,
   rankings,
   configs: () => configs,
@@ -21548,8 +21399,8 @@ var { openDrawing, updateDrawing, rememberDeselection, settings } = mount({
   rowForModel,
   editor: {
     current: () => BENCHMARK2,
-    apply(text3) {
-      if (isTesting() || !BENCHMARK2.setPrompt(text3)) return;
+    apply(text2) {
+      if (isTesting() || !BENCHMARK2.setPrompt(text2)) return;
       results = [];
       resultsPrompt = BENCHMARK2.prompt;
       latestExperimentId = null;
@@ -21561,8 +21412,7 @@ var { openDrawing, updateDrawing, rememberDeselection, settings } = mount({
       showToast(BENCHMARK2.custom ? "\u5DF2\u4FDD\u5B58\u81EA\u5B9A\u4E49\u63D0\u793A\u8BCD" : "\u5DF2\u6062\u590D\u9ED8\u8BA4\u63D0\u793A\u8BCD");
     }
   },
-  busy: () => isTesting() || Boolean(auditRun),
-  activeAudit: () => auditRun?.config,
+  busy: isTesting,
   selectedIds: () => selected
 });
 } startPlugin().catch(() => { document.getElementById('loading').textContent = '玉衡加载失败，请重新打开插件或检查本地记录。'; });

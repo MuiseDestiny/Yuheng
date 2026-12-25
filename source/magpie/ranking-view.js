@@ -4,7 +4,7 @@ import { keepWorkspacePosition } from "./workspace-scroll.js";
 import { formatFirstTokenDelay } from "../public/duration.js";
 import { extractSvgOutput } from "../public/svg-output.js";
 
-const qualityLabels = {candy:"正确率", audit:"接口评分", fingerprint:"指纹质量"};
+const qualityLabels = {candy:"正确率", intelligence:"正确率", audit:"接口评分", fingerprint:"指纹质量"};
 const qualityRules = {
   candy:"答对得 70 分，答错得 0 分。空答案和请求失败总分为 0。自定义题和无法判定的答案不计分。",
   audit:"接口评分折算为 70 分。耗时和用量取首次成功的连通性检查，未完成的体检不计分。",
@@ -13,6 +13,7 @@ const qualityRules = {
 const count = n => Math.round(n).toLocaleString("zh-CN");
 
 function scoreRule(kind, benchmark) {
+  if (kind === "intelligence") return "每题等权，正确率折算为百分制。仅完整作答的目标参与排名，耗时和 Token 单列。同一供应商的同款模型合并账号，历史总榜对各档试卷的得分取平均。";
   const grouping = "同一供应商的同款模型合并账号，按均分排名。单项重测只替换本次对应结果，历史总榜保留每次得分。";
   if (kind === "pelican") return "每张图可评 1 至 5 星，再点一次当前星级即可清除。未评分的图片不参与均分。" + grouping;
   return qualityRules[kind] + "耗时占 20 分，Token 用量占 10 分。两项均按权重 × 基准 ÷（基准 + 实测值）计分，基准分别为 "
@@ -65,7 +66,7 @@ export function createRankings({platform,node,icon,showToast}) {
     const rows = historical ? data.history : data.current;
     const table = node("table","rank-table");
     table.setAttribute("aria-label",historical ? "历史总榜" : "本次参与");
-    const columns = ["排名","模型","供应商",art ? "已评" : "计分",art ? "平均星级" : "综合分"];
+    const columns = ["排名","模型","供应商",art ? "已评" : "计分",art ? "平均星级" : kind === "intelligence" ? "智力得分" : "综合分"];
     const labels = table.createTHead().insertRow();
     for (const column of columns) {
       const th = node("th","",column);
@@ -104,7 +105,7 @@ export function createRankings({platform,node,icon,showToast}) {
         const facts = metrics.insertCell();
         facts.colSpan = 5;
         const values = [qualityLabels[kind] + " " + Number(row.quality.toFixed(1)) + (kind === "audit" ? " 分" : "%")];
-        if (row.ms != null) values.push("平均耗时 " + formatFirstTokenDelay(row.ms));
+        if (row.ms != null) values.push((kind === "intelligence" ? "每题耗时 " : "平均耗时 ") + formatFirstTokenDelay(row.ms));
         if (row.tokens != null) values.push("平均 " + count(row.tokens) + " Tokens");
         facts.append(...values.map(value=>node("span","",value)));
       }

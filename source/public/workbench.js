@@ -14,7 +14,6 @@ import { normalizePricing, readUsage, estimateCost, summarizeUsage } from "./usa
 import { normalizeMeasurements, createMeasurement, appendMeasurement, measurementsFor } from "./measurement-store.js";
 import { normalizeTestRounds, runRepeatedTests } from "./experiment-runner.js";
 import { buildComparePrompt, buildConversationMessages } from "./cache-probe.js";
-import { AUDIT_CHECKS, AUDIT_CONFIDENCE_LABELS, AUDIT_STATUS_LABELS, AUDIT_LEVEL_LABELS, AUDIT_VERIFICATION_LABELS, auditAdvice, auditGrade, auditRisks, createAuditExport, createAuditReport, estimateAuditRequests, normalizeAuditReport, sanitizeAuditCheck } from "./audit-view.js";
 import { extractSvgOutput, renderSvgImage } from "./svg-output.js";
 
 const KEYS = {
@@ -26,8 +25,6 @@ const KEYS = {
   theme: "apicheck.theme",
   measurements: "apicheck.measurements.v1",
   experiment: "apicheck.lastExperiment.v1",
-  lastAudit: "apicheck.lastAudit.v1",
-  auditRanking: "apicheck.auditRanking.v1",
 };
 const $ = (id) => document.getElementById(id);
 const ui = Object.fromEntries([
@@ -44,14 +41,13 @@ const ui = Object.fromEntries([
   "svgCompareToolbar", "svgCompareCount", "svgCompareButton", "svgCompareDialog", "svgComparePanels",
   "connection", "connectionText", "notification", "historyTip", "copyPrompt",
   "pricingParameters", "inputPrice", "cachedInputPrice", "outputPrice",
-  "modePelican", "modeCandy", "modeAudit", "compareView", "auditView", "auditConfig", "auditStart", "auditEstimate", "auditStatus", "auditProgress", "auditGrade", "auditScore", "auditCoverage", "auditLevel", "auditDescription", "auditIdentity", "auditRisks", "auditAdvice", "auditMeta", "auditExport", "auditChecks",
+  "modePelican", "modeCandy", "modeIntelligence", "compareView",
 ].map((id) => [id, $(id)]));
 
 
 import { openWorkspace, copyOutput } from "../magpie/platform.js";
 import { mount, formatModelRow } from "../magpie/layout.js";
 import { animateDisclosure } from "../magpie/disclosure.js";
-import { gatewayReport, gatewayChecks, coverageNote } from "../magpie/audit.js";
 import { arrangeResult, renderProviderMark, renderTargetSource, targetInfo, updateResultFields, mountResultDetail } from "../magpie/result-view.js";
 import { keepWorkspacePosition } from "../magpie/workspace-scroll.js";
 import { createRankings } from "../magpie/ranking-view.js";
@@ -109,9 +105,6 @@ const freshHistory = new Map();
 let historyTipAnchor = null;
 let historyTipTimer = null;
 let historyPointer = "mouse";
-let auditRun = null;
-let auditNotice = "";
-let auditReport = normalizeAuditReport(storage.read(KEYS.lastAudit));
 
 function isTesting() {
   return Boolean(experiment || activeRuns.hasActive());
@@ -300,7 +293,7 @@ function renderModels() {
   });
   ui.modelsList.scrollTop = scrollTop;
   if (focusedId) rowForModel(focusedId)?.querySelector("input")?.focus({ preventScroll: true });
-  renderAuditConfigs();
+
   updateControls();
 }
 
@@ -1285,265 +1278,6 @@ function clearResults() {
 
 
 
-async function checkHealth() {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 10_000);
-  try {
-    const response = await fetch("/api/health", { signal: controller.signal });
-    if (!response.ok || !(await response.json()).ok) throw new Error("服务不可用");
-    ui.connection.dataset.state = "ready";
-    ui.connectionText.textContent = "服务在线";
-  } catch {
-    ui.connection.dataset.state = "error";
-    ui.connectionText.textContent = "服务未连接";
-  } finally { clearTimeout(timer); }
-}
-
-// Interface audit: one configuration, 14 sequential probes streamed from /api/audit.
-const AUDIT_STATUS_ICONS = { pass: "circle-check", warn: "triangle-alert", fail: "circle-x", skip: "circle-minus", info: "info", running: "loader-circle", idle: "circle" };
-
-function setMode(mode, { updateHash = true } = {}) {
-  const next = mode === "audit" ? "audit" : "compare";
-  document.body.dataset.mode = next;
-  ui.compareView.hidden = next !== "compare";
-  ui.auditView.hidden = next !== "audit";
-
-  ui.modePelican.checked = next === "compare" && BENCHMARK === SVG_BENCHMARK;
-  ui.modeCandy.checked = next === "compare" && BENCHMARK === CANDY_BENCHMARK;
-  ui.modeAudit.checked = next === "audit";
-  document.querySelectorAll("[data-mode-link]").forEach((link) => {
-    if (link.dataset.modeLink === next) link.setAttribute("aria-current", "page");
-    else link.removeAttribute("aria-current");
-  });
-  const hash = next === "audit" ? "#audit" : "#compare";
-
-}
-
-function auditTarget() {
-  return configs.find((config) => config.id === ui.auditConfig.value) || null;
-}
-
-function renderAuditConfigs() {
-  const current = ui.auditConfig.value;
-  const fallback = configs.find((config) => selected.has(config.id)) || configs[0];
-  const chosen = configs.some((config) => config.id === current) ? current : fallback?.id || "";
-  if (!configs.length) {
-    const option = node("option", "", "Magpie 暂无模型");
-    option.value = "";
-    ui.auditConfig.replaceChildren(option);
-  } else {
-    ui.auditConfig.replaceChildren(...configs.map((config) => {
-      const option = node("option", "", `${config.name} · ${config.model || "未设置模型"}`);
-      option.value = config.id;
-      return option;
-    }));
-  }
-  ui.auditConfig.value = platform.auditChoice ?? chosen;
-  updateAuditControls();
-}
-
-function updateAuditControls() {
-  const running = Boolean(auditRun);
-  const target = auditTarget();
-  ui.auditConfig.disabled = running || !configs.length;
-  ui.auditStart.disabled = !running && !target;
-  ui.auditStart.dataset.stopping = String(running);
-  const label = running ? "停止体检" : "开始体检";
-  ui.auditStart.setAttribute("aria-label", label);
-  ui.auditStart.title = running ? "停止体检（Esc）" : "开始体检（⌘ / Ctrl + Enter）";
-  ui.auditStart.replaceChildren(icon(running ? "square" : "stethoscope"), node("span", "", label));
-  const config = running ? auditRun.config : target;
-  if (config) {
-    const estimate = estimateAuditRequests(config.wire);
-    const range = estimate.min === estimate.max ? String(estimate.min) : `${estimate.min}–${estimate.max}`;
-    ui.auditEstimate.replaceChildren(
-      node("span", "", "预计 "), node("strong", "", range), node("span", "", ` 次上游请求 · 含 1 次本机鉴权观测 · 经 Magpie 网关`),
-    );
-  } else ui.auditEstimate.textContent = "请先在 Magpie 中添加模型。";
-  ui.auditExport.disabled = running || !auditReport;
-}
-
-function auditCheckCard(item, check, { running = false, fresh = false } = {}) {
-  const status = check?.status || (running ? "running" : "idle");
-  const card = node("article", fresh ? "check-card is-fresh" : "check-card");
-  card.dataset.status = status;
-  const iconBox = node("span", "check-icon");
-  iconBox.append(icon(item.icon));
-  const weight = check?.weight ?? item.weight;
-  const head = node("div", "check-card-head");
-  head.append(iconBox, node("h4", "check-title", check?.title || item.title), node("span", "check-weight mono", weight > 0 ? `${weight} 分` : "仅信息"));
-  const badge = node("span", "check-status");
-  badge.append(icon(AUDIT_STATUS_ICONS[status] || "circle"), node("span", "", AUDIT_STATUS_LABELS[status] || status));
-  const evidence = check?.evidence || (running ? "正在等待上游响应…" : check?.description || item.description);
-  card.append(head, badge, node("p", "check-evidence", evidence));
-  if (check?.details?.length) {
-    const list = node("ul", "check-details");
-    list.append(...check.details.slice(0, 4).map((detail) => node("li", "", detail)));
-    card.append(list);
-  }
-  if (check) {
-    const tags = node("div", "check-tags");
-    tags.append(
-      node("span", "", AUDIT_VERIFICATION_LABELS[check.verification] || "未知"),
-      node("span", "", `置信度 ${AUDIT_CONFIDENCE_LABELS[check.confidence] || "低"}`),
-    );
-    card.append(tags);
-  }
-  return card;
-}
-
-function renderAudit(freshId = null) {
-  keepWorkspacePosition(ui.auditView, () => paintAudit(freshId));
-}
-
-function paintAudit(freshId) {
-  const running = Boolean(auditRun);
-  const report = running ? null : gatewayReport(auditReport);
-  const checks = running ? auditRun.checks : report?.checks || [];
-  const byId = new Map(checks.map((check) => [check.id, check]));
-  const pending = running ? AUDIT_CHECKS.find((item) => !byId.has(item.id)) : null;
-  gatewayChecks.forEach((item,index) => {
-    const check = byId.get(item.id);
-    const current = ui.auditChecks.children[index];
-    const probing = pending?.id === item.id;
-    if (current && current.check === check && current.probing === probing) return;
-    const card = auditCheckCard(item,check,{running:probing,fresh:freshId === item.id});
-    if (current) {
-      current.className = card.className;
-      current.dataset.status = card.dataset.status;
-      current.replaceChildren(...card.children);
-    } else ui.auditChecks.append(card);
-    const mounted = current || card;
-    mounted.check = check;
-    mounted.probing = probing;
-  });
-
-  const done = running ? checks.length : report ? AUDIT_CHECKS.length : 0;
-  ui.auditProgress.setAttribute("aria-valuenow", String(done));
-  ui.auditProgress.style.setProperty("--progress", String(done / AUDIT_CHECKS.length));
-  ui.auditProgress.dataset.state = running ? "running" : report ? (report.summary.level === "incomplete" ? "error" : "done") : "idle";
-
-  const risks = report ? auditRisks(report) : [];
-  if (running) {
-    ui.auditGrade.querySelector("span").textContent = "…";
-    ui.auditGrade.dataset.grade = "pending";
-    ui.auditGrade.style.setProperty("--score", String(Math.round((done / AUDIT_CHECKS.length) * 100)));
-    ui.auditScore.textContent = "—";
-    ui.auditCoverage.textContent = `已完成 ${done} / ${AUDIT_CHECKS.length}`;
-    ui.auditLevel.textContent = AUDIT_LEVEL_LABELS.running;
-    ui.auditLevel.dataset.level = "running";
-    ui.auditDescription.textContent = `正在检测 ${auditRun.config.name} · ${hostName(auditRun.config.baseUrl)}`;
-    ui.auditIdentity.textContent = "身份未验证";
-    ui.auditAdvice.textContent = "体检进行中，可随时按 Esc 或点击停止。";
-    ui.auditMeta.textContent = `${auditRun.config.model} · 开始于 ${formatHistoryTime(auditRun.startedAt)}`;
-  } else if (report) {
-    const { summary, target } = report;
-    const grade = auditGrade(summary);
-    ui.auditGrade.querySelector("span").textContent = grade;
-    ui.auditGrade.dataset.grade = grade;
-    ui.auditGrade.style.setProperty("--score", String(summary.level === "incomplete" ? 0 : summary.overallScore));
-    ui.auditScore.textContent = String(summary.overallScore);
-    ui.auditCoverage.textContent = coverageNote(report, auditReport);
-    ui.auditLevel.textContent = summary.label || AUDIT_LEVEL_LABELS[summary.level];
-    ui.auditLevel.dataset.level = summary.level;
-    ui.auditDescription.textContent = summary.description;
-    ui.auditIdentity.textContent = summary.identityLabel;
-    ui.auditAdvice.textContent = summary.level === "incomplete" ? "请在 Magpie 中核对供应商状态、模型和网关协议。" : auditAdvice(summary.level);
-    ui.auditMeta.textContent = [target.model, target.wire || "协议未确定", formatHistoryTime(report.completedAt)].filter(Boolean).join(" · ");
-  } else {
-    ui.auditGrade.querySelector("span").textContent = "—";
-    ui.auditGrade.dataset.grade = "—";
-    ui.auditGrade.style.setProperty("--score", "0");
-    ui.auditScore.textContent = "—";
-    ui.auditCoverage.textContent = "评分覆盖 —";
-    ui.auditLevel.textContent = AUDIT_LEVEL_LABELS.idle;
-    ui.auditLevel.dataset.level = "idle";
-    ui.auditDescription.textContent = "尚未运行体检。报告和检查依据保存在本机。";
-    ui.auditIdentity.textContent = "身份未验证";
-    ui.auditAdvice.textContent = auditAdvice("idle");
-    ui.auditMeta.textContent = "暂无报告";
-  }
-  if (risks.length) {
-    ui.auditRisks.replaceChildren(...risks.map((risk) => {
-      const item = node("li", "risk-item");
-      item.dataset.status = risk.status;
-      item.append(node("strong", "", risk.title), node("span", "risk-points", risk.deducted > 0 ? `−${risk.deducted}` : AUDIT_STATUS_LABELS[risk.status] || ""));
-      if (risk.reason) item.append(node("span", "risk-reason", risk.reason));
-      return item;
-    }));
-  } else ui.auditRisks.replaceChildren(node("li", "risk-empty", running ? "等待体检完成…" : report ? "没有扣分项。" : "运行体检后显示扣分最多的项目。"));
-
-  if (running) ui.auditStatus.textContent = pending ? `正在检测 ${done + 1} / ${AUDIT_CHECKS.length} · ${pending.title}` : "正在汇总报告…";
-  else if (auditNotice) ui.auditStatus.textContent = auditNotice;
-  else if (report) ui.auditStatus.textContent = `最近报告 · ${report.target.model} · ${formatHistoryTime(report.completedAt)}`;
-  else ui.auditStatus.textContent = "选择配置后开始体检";
-  updateAuditControls();
-}
-
-
-async function startAudit() {
-  if (auditRun) { stopAudit(); return; }
-  if ([...document.querySelectorAll("dialog")].some((dialog) => dialog.open)) return;
-  const config = auditTarget();
-  if (!config) { showToast("请先添加并选择一个模型配置"); return; }
-  if (!config.model) { showToast("该配置缺少模型名称，请先编辑配置"); return; }
-  if (!config.apiKey || config.apiKey.trim().length < 8) { showToast("该配置的 API Key 无效，请先编辑配置"); return; }
-  const snap = { ...config };
-  const run = { controller: new AbortController(), config: snap, checks: [], startedAt: Date.now() };
-  auditRun = run;
-  auditNotice = "";
-  renderAudit();
-  const redact = (value) => (value ? redactError(value, [snap]).split(snap.baseUrl).join(hostName(snap.baseUrl)) : "");
-  try {
-    const response = await fetch("/api/audit", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id: snap.id, baseUrl: snap.baseUrl, apiKey: snap.apiKey, model: snap.model, wire: snap.wire, reasoningEffort: snap.reasoningEffort }),
-      signal: run.controller.signal,
-    });
-    await readComparisonStream(response, (event) => {
-      if (event.type === "start") platform.refreshRankings();
-      if (auditRun !== run) return;
-      if (event.type === "check") {
-        const check = sanitizeAuditCheck(event.check, redact);
-        if (!check) return;
-        run.checks = [...run.checks.filter((item) => item.id !== check.id), check];
-        renderAudit(check.id);
-      } else if (event.type === "complete") {
-        const report = createAuditReport({ config: snap, summary: event.summary, checks: event.checks, wire: event.wire, completedAt: new Date().toISOString(), redact });
-        if (!report) throw new Error("体检报告格式无效");
-        auditReport = report;
-        if (!storage.set(KEYS.lastAudit, report)) showToast("浏览器无法保存体检报告，请检查存储空间");
-        showToast(report.summary.level === "incomplete" ? "体检未完成：连接失败" : `体检完成 · ${auditGrade(report.summary)} · ${report.summary.overallScore} 分`);
-      }
-    }, { isActive: () => auditRun === run, signal: run.controller.signal });
-  } catch (error) {
-    if (auditRun === run) {
-      auditNotice = `体检中断：${redact(error?.message || String(error)) || "未知错误"}`;
-      showToast(auditNotice);
-    }
-  } finally {
-    platform.refreshTimeline();
-    if (auditRun === run) auditRun = null;
-    renderAudit();
-  }
-}
-
-function stopAudit() {
-  const run = auditRun;
-  if (!run) return;
-  auditRun = null;
-  run.controller.abort();
-  auditNotice = "体检已停止，未生成新报告";
-  renderAudit();
-  showToast(auditNotice);
-}
-
-function exportAudit() {
-  if (!auditReport) return;
-  return platform.exportFile("audit", createAuditExport(auditReport), showToast);
-}
-
 ui.addModel.addEventListener("click", () => editModel());
 ui.emptyAddModel.addEventListener("click", () => editModel());
 ui.modelForm.addEventListener("submit", submitModel);
@@ -1635,35 +1369,19 @@ document.querySelectorAll("dialog").forEach((dialog) => {
 });
 document.addEventListener("keydown", (event) => {
   if (event.isComposing || [...document.querySelectorAll("dialog")].some((dialog) => dialog.open)) return;
-  if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && document.body?.dataset.mode !== "audit") { event.preventDefault(); void startExperiment(); }
-  if (event.key === "Escape" && isTesting() && document.body?.dataset.mode !== "audit") { event.preventDefault(); stopTests(); }
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && document.body.dataset.mode === "compare") { event.preventDefault(); void startExperiment(); }
+  if (event.key === "Escape" && isTesting() && document.body.dataset.mode === "compare") { event.preventDefault(); stopTests(); }
   else if (event.key === "Escape" && historyTipAnchor) hideHistoryTip();
 });
 window.addEventListener("pagehide", saveResults);
-document.addEventListener("keydown", (event) => {
-  if (event.isComposing || document.body.dataset.mode !== "audit" || [...document.querySelectorAll("dialog")].some((dialog) => dialog.open)) return;
-  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void startAudit(); }
-  else if (event.key === "Escape" && auditRun) { event.preventDefault(); stopAudit(); }
-});
-
-for (const radio of [ui.modePelican, ui.modeCandy, ui.modeAudit]) {
+for (const radio of [ui.modePelican, ui.modeCandy]) {
   radio.addEventListener("change", () => {
     if (!radio.checked) return;
-    if (radio !== ui.modeAudit) switchBenchmark(radio === ui.modePelican ? SVG_BENCHMARK : CANDY_BENCHMARK);
-    setMode(radio.value);
+    document.body.dataset.mode = "compare";
+    ui.compareView.hidden = false;
+    switchBenchmark(radio === ui.modePelican ? SVG_BENCHMARK : CANDY_BENCHMARK);
   });
 }
-document.querySelectorAll("[data-mode-link]").forEach((link) => link.addEventListener("click", (event) => {
-  event.preventDefault();
-  setMode(link.dataset.modeLink);
-  $("workspace").scrollIntoView({ block: "start" });
-}));
-window.addEventListener("hashchange", () => {
-  if (location.hash === "#audit" || location.hash === "#compare") setMode(location.hash.slice(1), { updateHash: false });
-});
-ui.auditStart.addEventListener("click", () => { void startAudit(); });
-ui.auditExport.addEventListener("click", exportAudit);
-ui.auditConfig.addEventListener("change", updateAuditControls);
 
 // History squares: hover with a mouse, tap on touch screens, or focus the strip with the keyboard.
 ui.testRows.addEventListener("pointerdown", (event) => { historyPointer = event.pointerType || "mouse"; });
@@ -1711,8 +1429,9 @@ renderBenchmark();
 
 renderModels();
 renderResults();
-renderAudit();
-setMode(location.hash === "#audit" ? "audit" : "compare", { updateHash: false });
+document.body.dataset.mode = "compare";
+ui.modePelican.checked = BENCHMARK === SVG_BENCHMARK;
+ui.modeCandy.checked = BENCHMARK === CANDY_BENCHMARK;
 
 async function refreshModels() {
   await platform.refresh();
@@ -1722,17 +1441,12 @@ async function refreshModels() {
   const removed = [...selected].filter(id => !available.has(id));
   selected = rememberedSelection();
   if (removed.length) saveSelection();
-  const oldTarget = ui.auditConfig.value;
   renderModels();
-  if (oldTarget && !available.has(oldTarget)) {
-    ui.auditConfig.value = "";
-    updateAuditControls();
-  }
   return removed.length;
 }
 const updateDetail = mountResultDetail({ui,node,icon,platform,formatCount,formatMoney,verdictBadge});
 const {openDrawing,updateDrawing,rememberDeselection,settings} = mount({
-  ui, icon, node, platform, rankings, configs: () => configs, showToast, refresh: refreshModels,
+  ui, icon, node, svgNode, platform, rankings, configs: () => configs, showToast, refresh: refreshModels,
   openDialog, copyText, toggleSelection, rowForModel,
   editor: {
     current: () => BENCHMARK,
@@ -1749,6 +1463,6 @@ const {openDrawing,updateDrawing,rememberDeselection,settings} = mount({
       showToast(BENCHMARK.custom ? "已保存自定义提示词" : "已恢复默认提示词");
     },
   },
-  busy: () => isTesting() || Boolean(auditRun), activeAudit: () => auditRun?.config,
+  busy: isTesting,
   selectedIds: () => selected,
 });

@@ -3,8 +3,9 @@ import { resultTokenCount } from "../public/benchmark.js";
 import { extractSvgOutput } from "../public/svg-output.js";
 import { gatewayReport } from "./audit.js";
 import { requestedCandidate } from "./fingerprint-match.js";
+import { intelligenceScore } from "./intelligence.js";
 
-export const rankingKinds = ["pelican","candy","audit","fingerprint"];
+export const rankingKinds = ["pelican","candy","audit","intelligence","fingerprint"];
 
 // Fixed reference points keep a result comparable across batches. At the
 // reference value a measurement earns half of its available points.
@@ -52,6 +53,11 @@ function auditBaseline(item) {
 }
 
 function evaluate(run, item) {
+  if (run.kind === "intelligence") {
+    const {score,averageMs,tokens} = intelligenceScore(run.questions,item.answers);
+    if (score === null) return {label:run.pending && !item.state ? "测试中" : "未完成"};
+    return {score,quality:score,ms:averageMs,tokens};
+  }
   if (!item.state && !item.summary) return {label:run.pending ? "测试中" : "未完成"};
   if (run.kind === "pelican") {
     if (!canRateDrawing(item)) return {label:"未完成"};

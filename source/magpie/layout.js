@@ -1,5 +1,6 @@
 import { fingerprintView } from "./fingerprint-view.js";
-import { providerMark, renderProviderMark } from "./result-view.js";
+import { providerMark } from "./result-view.js";
+import { intelligenceView } from "./intelligence-view.js";
 import { mountDivider } from "./sidebar-width.js";
 import { mountTimeline } from "./timeline-view.js";
 import { mountDrawingView } from "./drawing-view.js";
@@ -185,7 +186,6 @@ function mountSelectionUndo({ sidebar, ui, node, icon, selectedIds, toggleSelect
   }
   function sync() {
     if (!pending.length) return;
-    if (ui.modeAudit.checked) return dismiss();
     pending = pending.filter(id => !selectedIds().has(id) && rowForModel(id));
     if (!pending.length) return dismiss();
     const count = "已取消 " + pending.length + " 项";
@@ -224,7 +224,7 @@ function mountSelectionUndo({ sidebar, ui, node, icon, selectedIds, toggleSelect
 }
 
 // This module consumes the same DOM and actions as the web workbench.
-export function mount({ ui, icon, node, platform, rankings, configs, showToast, refresh, busy, selectedIds, activeAudit, editor, openDialog, copyText, toggleSelection, rowForModel }) {
+export function mount({ ui, icon, node, svgNode, platform, rankings, configs, showToast, refresh, busy, selectedIds, editor, openDialog, copyText, toggleSelection, rowForModel }) {
   const find = selector => document.querySelector(selector);
   const top = find(".plugin-bar");
   const sidebar = find(".sidebar");
@@ -234,22 +234,18 @@ export function mount({ ui, icon, node, platform, rankings, configs, showToast, 
   const modeSwitch = find(".mode-switch");
   top.prepend(modeSwitch);
   const actions = find(".plugin-actions");
-  actions.append(find(".launch-bar"), ui.startTest, ui.auditStart);
+  actions.append(find(".launch-bar"), ui.startTest);
   const reload = document.getElementById("refresh");
+  const intelligence = intelligenceView({ui, icon, node, svgNode, platform, configs, selectedIds, showToast, update});
   const fingerprint = fingerprintView({ui, icon, node, platform, configs, selectedIds, showToast, update});
   const modes = [...modeSwitch.querySelectorAll('input[name="mode"]')];
   const indicator = node("span", "mode-indicator");
   indicator.setAttribute("aria-hidden","true");
   modeSwitch.append(indicator);
-  const auditLabel = node("strong","audit-target");
-  const auditMark = node("span", "provider-icon");
-  const auditIdentity = node("div", "audit-target-info");
-  auditIdentity.append(auditMark, auditLabel);
-  find(".audit-config").replaceWith(auditIdentity);
   reload.append(icon("rotate-ccw"));
   let refreshing = false;
   reload.addEventListener("click", async () => {
-    if (refreshing || busy() || fingerprint.busy()) return;
+    if (refreshing || busy() || fingerprint.busy() || intelligence.busy()) return;
     refreshing = true;
     reload.setAttribute("aria-busy","true");
     update();
@@ -328,14 +324,9 @@ export function mount({ ui, icon, node, platform, rankings, configs, showToast, 
     if (!missing.hidden) missing.textContent = selectedOnly && !picked ? "暂无已选模型，请在「全部」中勾选。" : "没有匹配的模型";
   }
   function update() {
-    const audit = ui.modeAudit.checked;
-    const fixed = fingerprint.busy() || ui.auditStart.dataset.stopping === "true";
-    reload.disabled = refreshing || busy() || fingerprint.busy();
-    for (const radio of [ui.modePelican, ui.modeCandy]) {
-      radio.disabled = fixed || (busy() && !radio.checked);
-    }
-    ui.modeAudit.disabled = ui.startTest.dataset.stopping === "true" || fingerprint.busy();
-    fingerprint.radio.disabled = busy();
+    const running = busy() || fingerprint.busy() || intelligence.busy();
+    reload.disabled = refreshing || running;
+    for (const radio of modes) radio.disabled = running && !radio.checked;
     // WebKit can keep stale :has(:checked) styling on a radio's parent.
     for (const [index, input] of modes.entries()) {
       input.closest(".mode-option").classList.toggle("is-current", input.checked);
@@ -344,30 +335,17 @@ export function mount({ ui, icon, node, platform, rankings, configs, showToast, 
         indicator.style.setProperty("--mode-index", String(index));
       }
     }
-    const running = busy() || fingerprint.busy();
     updatePrompt(running);
     sidebar.dataset.running = String(running);
-    ui.batchSettings.hidden = audit;
-    if (audit) {
-      const target = activeAudit() || configs().find(c => c.id === ui.auditConfig.value);
-      auditMark.hidden = !target;
-      if (target) renderProviderMark(auditMark, platform.directory.get(target.model), platform, node, icon);
-      auditLabel.title = target?.model || "";
-      const label = target ? platform.targetLabel(target) : "请选择体检目标";
-      if (auditLabel.textContent !== label) auditLabel.textContent = label;
-    }
     for (const row of ui.modelsList.querySelectorAll(".model-choice")) {
       const input = row.querySelector("input");
       const id = row.dataset.configId;
-      const checked = audit ? ui.auditConfig.value === id : selectedIds().has(id);
-      if (input.type !== (audit ? "radio" : "checkbox")) {
-        input.type = audit ? "radio" : "checkbox";
-        input.name = audit ? "auditTarget" : "";
-      }
+      const checked = selectedIds().has(id);
       input.checked = checked;
       row.classList.toggle("is-selected",checked);
     }
     fingerprint.render();
+    intelligence.render();
     filter();
     selectionUndo.sync();
   }
@@ -379,34 +357,13 @@ export function mount({ ui, icon, node, platform, rankings, configs, showToast, 
   search.addEventListener("input",resetScroll);
   new MutationObserver(()=>{filters.sync(); update();}).observe(ui.modelsList, { childList: true });
   new MutationObserver(update).observe(ui.startTest, { attributes: true, attributeFilter: ["data-stopping"] });
-  new MutationObserver(update).observe(ui.auditStart, { attributes: true, attributeFilter: ["data-stopping"] });
   ui.batchSettings.classList.replace("sidebar-secondary", "icon-button");
   ui.batchSettings.replaceChildren(icon("settings-2"));
   ui.batchSettings.title = "批量设置";
   ui.batchSettings.setAttribute("aria-label", "批量设置");
   const settings = mountSettings({ui, node, icon, platform, openDialog, copyText});
-  ui.modelsList.addEventListener("change",event => {
-    if (!ui.modeAudit.checked || !event.target.matches('input[type="radio"]')) return;
-    event.stopPropagation();
-    ui.auditConfig.value = event.target.closest(".model-choice").dataset.configId;
-    platform.rememberAuditChoice(ui.auditConfig.value);
-    ui.auditConfig.dispatchEvent(new Event("change"));
-    update();
-  },true);
   ui.modePelican.addEventListener("change",update);
   ui.modeCandy.addEventListener("change",update);
-  ui.modeAudit.addEventListener("change", () => {
-    if (platform.auditChoice) ui.auditConfig.value = platform.auditChoice;
-    else if (selectedIds().size === 1) ui.auditConfig.value = [...selectedIds()][0];
-    else if (!selectedIds().has(ui.auditConfig.value) && selectedIds().size) ui.auditConfig.value = [...selectedIds()][0];
-    else if (!selectedIds().size && ui.auditConfig.value.startsWith("acct-")) {
-      ui.auditConfig.value = configs().find(c=>!c.id.startsWith("acct-"))?.id || "";
-    }
-    ui.auditConfig.dispatchEvent(new Event("change"));
-    update();
-  });
-  find(".audit-intro p").textContent = "评估模型经 Magpie 的接口表现。按适用项折算为百分制，本机网关鉴权单列，不计分。";
-  find(".audit-score-label").textContent = "接口评分";
   const updatePrompt = promptEditor({editor,ui,icon,node,openDialog});
   for (const section of document.querySelectorAll(".task-info, .prompt-disclosure, .form-disclosure, .reasoning-disclosure")) {
     animateDisclosure(section);
@@ -417,7 +374,7 @@ export function mount({ ui, icon, node, platform, rankings, configs, showToast, 
   ui.emptyAddModel.remove();
   const {drawingPreview,openDrawing,updateDrawing} = mountDrawingView({ui,node,icon,openDialog,platform,copyText});
   workspace.append(rankings.panel);
-  mountTimeline(workspace, { platform, node, icon, drawingPreview, rankings });
+  mountTimeline(workspace, { platform, node, icon, drawingPreview, rankings, intelligence });
   update();
   document.body.classList.add("ready");
   document.getElementById("loading").remove();

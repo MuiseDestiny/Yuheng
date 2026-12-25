@@ -11,6 +11,7 @@ import { createService } from "./service.mjs";
 import { loadCatalog } from "./catalog.mjs";
 import { providerMarks } from "./provider-marks.mjs";
 import { createTimeline } from "./timeline.mjs";
+import { createPaper, gradeAnswer, intelligenceScore } from "./intelligence.js";
 import { gatewayReport } from "./audit.js";
 import { outputSpeed } from "./speed.js";
 import { AUDIT_CHECKS } from "../public/audit-view.js";
@@ -698,4 +699,106 @@ test("fingerprint color requires three valid samples and an unambiguous in-libra
   assert.equal(fingerprintTone({...options,model:"alpha/beta-preview"}),"neutral");
   assert.equal(fingerprintTone({...options,decision:"partial",used:2}),"neutral");
   assert.equal(fingerprintTone({...options,candidates:[{name:"beta",probability:0.498},{name:"gpt-demo",probability:0.489}]}),"neutral");
+});
+
+
+test("intelligence papers are balanced, varied and graded against the complete answer",()=>{
+  for (const size of [6,18,36]) {
+    const questions = createPaper(size);
+    assert.equal(questions.length,size);
+    assert.equal(new Set(questions.map(q=>q.prompt)).size,size);
+    assert.notDeepEqual(questions,createPaper(size));
+    for (const q of questions) {
+      assert.ok(gradeAnswer(q,q.answer));
+      assert.ok(!gradeAnswer(q,"x"+q.answer));
+      assert.ok(!gradeAnswer(q,""));
+    }
+    const answers = questions.map((q,i)=>({correct:i%2===0,ms:10,tokens:100}));
+    const result = intelligenceScore(questions,answers);
+    assert.deepEqual(result.axes.map(a=>a.total),Array(6).fill(size/6));
+    assert.equal(result.score,50);
+    assert.equal(result.tokens,size*100);
+    answers[1].tokens = null;
+    answers[1].ms = 80000;
+    assert.equal(intelligenceScore(questions,answers).score,50);
+    assert.equal(intelligenceScore(questions,answers).tokens,null);
+    answers[1] = {error:"timeout"};
+    assert.equal(intelligenceScore(questions,answers).score,null);
+  }
+  assert.equal(gradeAnswer({axis:5,answer:"A-b-C"},"A-B-C"),false);
+  assert.equal(gradeAnswer({axis:2,answer:"1,2;3,4"},"１，２； ３，４"),true);
+  assert.throws(()=>createPaper(24));
+});
+
+test("same paper across protocols and accounts, local grading, refresh, replay and failed routes",async()=>{
+  const prompts = new Map();
+  const solutions = new Map();
+  const {call,catalog,dir} = await fixture((url,init)=>{
+    const body = JSON.parse(init.body);
+    const prompt = body.input || body.messages[0].content;
+    const route = init.headers["x-magpie-account"] || "default";
+    if (!prompts.has(route)) prompts.set(route,[]);
+    prompts.get(route).push(prompt);
+    const text = solutions.get(prompt) || "invalid";
+    if (url.endsWith("/messages")) return Response.json({type:"message",content:[{type:"text",text}]});
+    if (url.endsWith("/chat/completions")) return Response.json({choices:[{message:{role:"assistant",content:text}}]});
+    return Response.json({object:"response",output_text:text});
+  },targets());
+  const [a,b] = catalog.directory[0].accounts;
+  const configs = [config,{...config,id:a.ref,wire:"anthropic"},{...config,id:b.ref,wire:"chat-completions"}];
+  const run = payload=>call("api/intelligence",{configs,size:36,...payload});
+  assert.equal((await run({size:30})).status,400);
+  assert.equal((await run({paperId:"not-a-run"})).status,400);
+  assert.equal(prompts.size,0);
+  const first = await events(await run({questions:[{prompt:"override"}]}));
+  const {questions,runId} = first[0];
+  assert.equal(questions.length,36);
+  assert.equal(first.at(-1).type,"complete");
+  assert.equal(first.filter(e=>e.type==="answer" && e.response.correct===false).length,108);
+  assert.equal(prompts.size,3);
+  for (const sent of prompts.values()) assert.deepEqual(sent,questions.map(q=>q.prompt));
+  for (const q of questions) solutions.set(q.prompt,q.answer);
+  const second = await events(await run({paperId:runId}));
+  assert.deepEqual(second[0].questions,questions);
+  assert.notEqual(second[0].runId,runId);
+  assert.equal(second.filter(e=>e.type==="answer" && e.response.correct).length,108);
+  const history = createTimeline(dir,async()=>({}));
+  const saved = await history.detail(second[0].runId);
+  assert.deepEqual(saved.questions,questions);
+  assert.equal(saved.targets.length,3);
+  assert.doesNotMatch(JSON.stringify(saved),/via-host|apiKey|baseUrl|"pin":|test\+/);
+  const board = await history.ranking("intelligence");
+  assert.equal(board.current[0].score,100);
+  assert.equal(board.history[0].score,50);
+  assert.equal(board.history[0].count,6);
+  const {call:failed} = await fixture(()=>Response.json({error:{message:"via-host"}},{status:401}));
+  const errors = await events(await failed("api/intelligence",{size:6,configs:[config]}));
+  assert.equal(errors.filter(e=>e.response?.error).length,6);
+  assert.doesNotMatch(JSON.stringify(errors),/via-host/);
+  assert.deepEqual((await (await failed("api/ranking?kind=intelligence")).json()).history,[]);
+});
+
+test("stopping intelligence cancels in-flight work and preserves only returned answers",async()=>{
+  const started = Promise.withResolvers();
+  let requests = 0, stopped = false;
+  const {call} = await fixture((url,init)=>{
+    requests++;
+    if (requests === 1) return Response.json({object:"response",output_text:"invalid"});
+    started.resolve();
+    return new Promise((resolve,reject)=>init.signal.addEventListener("abort",()=>{
+      stopped = true;
+      reject(init.signal.reason);
+    },{once:true}));
+  });
+  const response = await call("api/intelligence",{size:18,configs:[config]});
+  await started.promise;
+  await response.body.cancel();
+  assert.equal(stopped,true);
+  assert.equal(requests,2);
+  const page = await (await call("api/timeline?kind=intelligence")).json();
+  assert.equal(page.items[0].stopped,true);
+  const record = await (await call("api/timeline?id="+page.items[0].id)).json();
+  assert.equal(record.questions.length,18);
+  assert.equal(record.targets[0].answers.length,1);
+  assert.equal((await (await call("api/ranking?kind=intelligence")).json()).history.length,0);
 });
