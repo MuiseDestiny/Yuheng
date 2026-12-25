@@ -18094,10 +18094,12 @@ function intelligenceView({ ui: ui2, node: node2, svgNode: svgNode2, icon: icon2
       const pending = node2("small", "iq-pending");
       const track = node2("span", "iq-progress-track");
       track.setAttribute("aria-hidden", "true");
+      const fill = node2("span", "iq-progress-fill");
       const passed = node2("span", "iq-passed");
       const missed = node2("span", "iq-missed");
       const failed = node2("span", "iq-failed");
-      track.append(passed, missed, failed);
+      fill.append(passed, missed, failed);
+      track.append(fill);
       progress.append(completed, pending, track);
       const correct = node2("span", "iq-correct");
       const wrong = node2("span", "iq-wrong");
@@ -18122,6 +18124,7 @@ function intelligenceView({ ui: ui2, node: node2, svgNode: svgNode2, icon: icon2
         tokens,
         completed,
         pending,
+        fill,
         passed,
         missed,
         failed,
@@ -18167,9 +18170,10 @@ function intelligenceView({ ui: ui2, node: node2, svgNode: svgNode2, icon: icon2
         if (running && remaining) grade.textContent = "\u8FDB\u884C\u4E2D";
         row.completed.textContent = answers.length + "/" + questions.length;
         row.pending.textContent = remaining ? (running ? "\u5F85\u7B54 " : "\u672A\u7B54 ") + remaining : "";
-        row.passed.style.width = score.correct * 100 / questions.length + "%";
-        row.missed.style.width = incorrect * 100 / questions.length + "%";
-        row.failed.style.width = failures * 100 / questions.length + "%";
+        row.fill.style.width = answers.length * 100 / questions.length + "%";
+        row.passed.style.flexGrow = score.correct;
+        row.missed.style.flexGrow = incorrect;
+        row.failed.style.flexGrow = failures;
         correct.textContent = String(score.correct);
         wrong.textContent = String(incorrect);
         wrong.toggleAttribute("data-zero", incorrect === 0);

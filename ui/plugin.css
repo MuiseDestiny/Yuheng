@@ -1016,7 +1016,8 @@ body .sidebar input.model-search { height: 30px; min-height: 30px; }
 .iq-progress { display:grid; grid-template-columns:auto 1fr; align-items:center; gap:3px; text-align:left; }
 .iq-completed { color:var(--ink); font-weight:550; }
 .iq-entry .iq-pending { text-align:right; }
-.iq-progress-track { display:flex; grid-column:1/-1; border-radius:3px; overflow:hidden; height:4px; background:var(--line); }
+.iq-progress-track { grid-column:1/-1; border-radius:3px; height:4px; background:var(--line); }
+.iq-progress-fill { display:flex; border-radius:inherit; height:100%; overflow:hidden; }
 .iq-passed { background:var(--success); }
 .iq-missed { background:var(--error); }
 .iq-failed { background:var(--warning); }

@@ -228,10 +228,12 @@ export function intelligenceView({ui,node,svgNode,icon,platform,configs,selected
       const pending = node("small","iq-pending");
       const track = node("span","iq-progress-track");
       track.setAttribute("aria-hidden","true");
+      const fill = node("span","iq-progress-fill");
       const passed = node("span","iq-passed");
       const missed = node("span","iq-missed");
       const failed = node("span","iq-failed");
-      track.append(passed,missed,failed);
+      fill.append(passed,missed,failed);
+      track.append(fill);
       progress.append(completed,pending,track);
       const correct = node("span","iq-correct");
       const wrong = node("span","iq-wrong");
@@ -246,7 +248,7 @@ export function intelligenceView({ui,node,svgNode,icon,platform,configs,selected
         redraw();
       });
       return {entry,name,shortName:shared ? info.routeLabel : name,grade,correct,wrong,time,tokens,
-        completed,pending,passed,missed,failed,failure,answers:item.answers};
+        completed,pending,fill,passed,missed,failed,failure,answers:item.answers};
     });
     function redraw() {
       const ready = rows.filter(row=>row.metrics.score !== null);
@@ -287,9 +289,10 @@ export function intelligenceView({ui,node,svgNode,icon,platform,configs,selected
         if (running && remaining) grade.textContent = "进行中";
         row.completed.textContent = answers.length + "/" + questions.length;
         row.pending.textContent = remaining ? (running ? "待答 " : "未答 ") + remaining : "";
-        row.passed.style.width = score.correct * 100 / questions.length + "%";
-        row.missed.style.width = incorrect * 100 / questions.length + "%";
-        row.failed.style.width = failures * 100 / questions.length + "%";
+        row.fill.style.width = answers.length * 100 / questions.length + "%";
+        row.passed.style.flexGrow = score.correct;
+        row.missed.style.flexGrow = incorrect;
+        row.failed.style.flexGrow = failures;
         correct.textContent = String(score.correct);
         wrong.textContent = String(incorrect);
         wrong.toggleAttribute("data-zero",incorrect === 0);

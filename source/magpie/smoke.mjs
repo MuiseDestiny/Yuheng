@@ -2110,6 +2110,15 @@ try {
   await $("#intelligenceStart").click();
   const progressRow = iq.locator(".iq-entry").first();
   await progressRow.getByText("32/36",{exact:true}).waitFor();
+  assert.ok(await progressRow.locator(".iq-progress-fill").evaluate(fill=>{
+    const bounds = fill.getBoundingClientRect();
+    const width = fill.parentElement.getBoundingClientRect().width;
+    const style = getComputedStyle(fill);
+    return Math.abs(bounds.width - width * 32/36) < 1 && style.overflow === "hidden"
+      && parseFloat(style.borderTopRightRadius) >= bounds.height/2
+      && parseFloat(style.borderBottomRightRadius) >= bounds.height/2
+      && Math.abs(fill.firstElementChild.getBoundingClientRect().width - width * 26/36) < 1;
+  }));
   assert.equal(await progressRow.locator(".iq-correct").textContent(),"26");
   assert.equal(await progressRow.locator(".iq-wrong").textContent(),"6");
   assert.equal(await progressRow.locator(".iq-pending").textContent(),"待答 4");
