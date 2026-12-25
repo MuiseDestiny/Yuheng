@@ -96,13 +96,15 @@ await page.addInitScript(() => {
     if (url.pathname !== "/api/fingerprint" || !res.ok || !window.holdSample) return res;
     const events = (await res.text()).trim().split("\n").map(JSON.parse);
     const id = events.find(e=>e.type === "sample").id;
+    const firstFinished = events.findIndex(e=>e.type === "sample" && e.state !== "running");
     return new Response(new ReadableStream({
       start(controller) {
         const send = event => controller.enqueue(new TextEncoder().encode(JSON.stringify(event)+"\n"));
+        events.slice(0,firstFinished).forEach(send);
         window.emitCount = count => send({type:"sample",id,index:0,count,expected:318,state:"running"});
         window.emitCount(242);
         window.releaseSample = () => {
-          events.forEach(send);
+          events.slice(firstFinished).forEach(send);
           controller.close();
         };
       },
@@ -710,8 +712,10 @@ try {
   await screenshot("fingerprint-before");
   await $("body").evaluate(()=>{window.holdSample=true;});
   await $("#fingerprintStart").click();
-  const live = $('.fp-sample[role="progressbar"]');
+  const activeSamples = $('.fp-sample[role="progressbar"]');
+  const live = activeSamples.first();
   await live.waitFor();
+  assert.equal(await activeSamples.count(),3);
   assert.equal(await live.getAttribute("aria-valuenow"),"242");
   assert.equal(await live.getAttribute("aria-valuemax"),"318");
   assert.match(await live.innerText(),/242 \/ 318/);
@@ -754,7 +758,7 @@ try {
   assert.ok(await $("#fingerprintStart").isEnabled());
   await $("body").evaluate(()=>window.releaseSample());
   await $(".fp-match").waitFor();
-  assert.equal(await live.count(),0);
+  assert.equal(await activeSamples.count(),0);
   await paused.check();
   assert.deepEqual(fingerprints,["paused","paused","paused"]);
   assert.equal(await $(".fp-ranking li:visible").count(),0);
@@ -1311,10 +1315,19 @@ try {
   await screenshot("sampling-dark");
   await page.keyboard.press("Escape");
   await $(".fp-status").getByText(/已停止/).waitFor();
-  assert.equal(await live.count(),0);
+  assert.equal(await activeSamples.count(),0);
   await $(".fp-ranking li").nth(83).waitFor();
   assert.equal(await $(".fp-ranking li").count(),84);
   assert.equal(await $(".model-checkbox input:checked").count(),3);
+  await page.setViewportSize({width:847,height:542});
+  await $("#fingerprintStart").click();
+  await activeSamples.nth(8).waitFor();
+  assert.deepEqual(await $(".fp-card").evaluateAll(cards=>cards.map(card=>card.querySelectorAll('[role="progressbar"]').length)),[3,3,3]);
+  await screenshot("sampling-parallel");
+  await page.keyboard.press("Escape");
+  await $(".fp-status").getByText(/已停止/).waitFor();
+  assert.equal(await activeSamples.count(),0);
+  await page.setViewportSize({width:360,height:670});
   const stateFile = join(dir,"state.json");
   const raw = await readFile(stateFile,"utf8");
   assert.doesNotMatch(raw,/via-host|apiKey|实验账号|研究组|example\.org/);

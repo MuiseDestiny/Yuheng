@@ -61,9 +61,9 @@ async function sample(config, challenge, request, signal, progress) {
 
 async function evaluate(config, challenges, detector, request, emit, signal) {
   const id = config.id;
-  const samples = [], outputs = [];
   const started = performance.now();
-  for (const [index, challenge] of challenges.entries()) {
+  // Report progress as each reply arrives, but score and save in challenge order.
+  const collected = await Promise.all(challenges.map(async (challenge,index) => {
     signal.throwIfAborted();
     const expected = challenge.expected_count;
     const report = (count, state = "running") => emit({type:"sample",id,index,expected,count,state});
@@ -78,11 +78,15 @@ async function evaluate(config, challenges, detector, request, emit, signal) {
     signal.throwIfAborted();
     const count = result.count || 0;
     const error = result.error || (count < Math.ceil(expected * 0.55) ? "有效数字不足" : "");
-    samples.push({expected, count, error, wire:result.wire, ms:result.ms});
     report(count, error ? "failed" : "done");
-    if (!error) outputs.push({text:result.text, expected_count:expected});
-    if (result.error) break;
-  }
+    return {
+      stats: {expected, count, error, wire:result.wire, ms:result.ms},
+      output: error ? null : {text:result.text, expected_count:expected},
+    };
+  }));
+  signal.throwIfAborted();
+  const samples = collected.map(entry => entry.stats);
+  const outputs = collected.map(entry => entry.output).filter(Boolean);
   const analysis = outputs.length ? detector.analyze(outputs) : null;
   const decision = analysis?.decision || "unscorable";
   const candidates = ["scored","partial"].includes(decision) ? analysis.results.map(item => ({
@@ -101,15 +105,7 @@ export async function runFingerprint({configs}, emit, request, signal) {
   const challenges = generateChallenges(3);
   emit({type:"start", total:configs.length, count:info.count, date:info.date});
   // Share challenges across targets, never the replies or the account route.
-  const queue = [...configs];
-  const worker = async () => {
-    while (queue.length) {
-      signal.throwIfAborted();
-      const config = queue.shift();
-      await evaluate(config, challenges, detector, request, emit, signal);
-    }
-  };
-  await Promise.all([worker(), worker()]);
+  await Promise.all(configs.map(config => evaluate(config, challenges, detector, request, emit, signal)));
   signal.throwIfAborted();
   emit({type:"complete"});
 }

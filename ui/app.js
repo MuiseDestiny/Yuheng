@@ -17788,7 +17788,7 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
   function paintSample(tile, index, sample, finished) {
     const failed = sample?.error || sample?.state === "failed";
     const active = sample?.state === "running" && !failed;
-    const state = failed ? "\u5931\u8D25" : active ? "\u91C7\u96C6\u4E2D" : sample ? "\u5DF2\u8FD4\u56DE" : finished ? "\u672A\u91C7\u96C6" : "\u6392\u961F\u4E2D";
+    const state = failed ? "\u5931\u8D25" : active ? "\u91C7\u96C6\u4E2D" : sample ? "\u5DF2\u8FD4\u56DE" : finished ? "\u672A\u91C7\u96C6" : "\u51C6\u5907\u4E2D";
     const label = "\u91C7\u6837 " + (index + 1);
     const counter2 = sample ? `${sample.count} / ${sample.expected}` : "\u2014";
     tile.dataset.state = active ? "running" : failed ? "failed" : sample ? "done" : "idle";

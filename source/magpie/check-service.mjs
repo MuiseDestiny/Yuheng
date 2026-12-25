@@ -286,7 +286,7 @@ test("real local detector scores 3 samples, partial runs omit probability, inter
   const {call,catalog} = await fixture((url, init) => {
     calls.push(init.headers["x-magpie-account"]);
     const count = calls.length;
-    if (count===7) return new Response('data: {"type":"response.output_text.delta","delta":"'+numericFixture()+'"}\n',{headers:{"content-type":"text/event-stream"}});
+    if (count>=7) return new Response('data: {"type":"response.output_text.delta","delta":"'+numericFixture()+'"}\n',{headers:{"content-type":"text/event-stream"}});
     return Response.json({object:"response", id:"mock",output_text:count===6?"1, 2":numericFixture()});
   },targets());
   const ref = catalog.directory[0].accounts[0].ref;
@@ -309,7 +309,8 @@ test("real local detector scores 3 samples, partial runs omit probability, inter
   const failed = (await run()).find(e=>e.type==="rating").result;
   assert.equal(failed.decision,"unscorable");
   assert.equal(failed.candidates.length,0);
-  assert.equal(calls.length,7);
+  assert.equal(calls.length,9);
+  assert.deepEqual(failed.samples.map(s=>s.error),Array(3).fill("输出流未完整结束"));
   assert.ok(calls.every(header=>header===encodeURIComponent("test+一")));
   const {items} = await (await call("api/timeline")).json();
   assert.equal(items.length,3);
@@ -320,19 +321,65 @@ test("real local detector scores 3 samples, partial runs omit probability, inter
   assert.doesNotMatch(JSON.stringify(saved),/test\+|output_text|prompt|pin":/);
 });
 
-test("stopping fingerprints cancels the in-flight sample and all remaining probes",async()=>{
+test("fingerprints start every target and sample together and keep out-of-order replies on their routes",async()=>{
+  const started = Promise.withResolvers();
+  const pending = [];
+  const {call,catalog} = await fixture((url,init)=>{
+    const reply = Promise.withResolvers();
+    const prompt = JSON.parse(init.body).input[0].content;
+    pending.push({pin:init.headers["x-magpie-account"],prompt,reply});
+    started.resolve();
+    return reply.promise;
+  },targets());
+  const configs = [...catalog.directory[0].accounts.map(account=>({...config,id:account.ref})),config];
+  const response = await call("api/fingerprint",{configs});
+  await started.promise;
+  assert.equal(pending.length,9,"all nine requests start before any reply");
+  const groups = [encodeURIComponent("test+一"),encodeURIComponent("test+二"),undefined]
+    .map(pin=>pending.filter(request=>request.pin===pin));
+  const questions = groups[0].map(entry=>entry.prompt);
+  assert.equal(new Set(questions).size,3);
+  for (const group of groups) assert.deepEqual(group.map(entry=>entry.prompt),questions);
+
+  // Finish the last target first. A failed first sample leaves two usable replies.
+  const numbers = numericFixture().split(",");
+  for (const route of [2,1,0]) {
+    for (const index of [2,0,1]) {
+      const count = 260 + route*10 + index;
+      const reply = route===1 && index===0 ? new Response(null,{status:429})
+        : Response.json({object:"response",id:"mock",output_text:numbers.slice(0,count).join(",")});
+      groups[route][index].reply.resolve(reply);
+      await new Promise(resolve=>setImmediate(resolve));
+    }
+  }
+  const stream = await events(response);
+  const ratings = stream.filter(event=>event.type==="rating").map(event=>event.result);
+  assert.equal(stream.at(-1).type,"complete");
+  assert.deepEqual(ratings.map(r=>r.id),configs.map(c=>c.id).reverse());
+  assert.deepEqual(ratings.map(r=>r.used),[3,2,3]);
+  assert.equal(ratings[1].samples[0].error,"网关返回 HTTP 429");
+  assert.equal(ratings[1].decision,"partial");
+  const counts = [[260,261,262],[0,271,272],[280,281,282]];
+  assert.deepEqual(ratings.map(r=>r.samples.map(s=>s.count)).reverse(),counts);
+  const {items} = await (await call("api/timeline")).json();
+  const saved = await (await call("api/timeline?id="+items[0].id)).json();
+  assert.deepEqual(saved.targets.map(target=>target.samples.map(s=>s.count)),counts);
+});
+
+test("stopping fingerprints cancels every in-flight sample on every target",async()=>{
   const started=Promise.withResolvers();
-  let n=0;
+  const signals=[];
   const {call}=await fixture((url,init)=>{
-    n++;
-    started.resolve(init.signal);
+    signals.push(init.signal);
+    started.resolve();
     return new Promise((resolve,reject)=>init.signal.addEventListener("abort",()=>reject(init.signal.reason),{once:true}));
   });
-  const response=await call("api/fingerprint",{configs:[config]});
-  const signal=await started.promise;
+  const configs=Array.from({length:8},(_,index)=>({...config,id:"target-"+index}));
+  const response=await call("api/fingerprint",{configs});
+  await started.promise;
   await response.body.cancel();
-  assert.ok(signal.aborted);
-  assert.equal(n,1);
+  assert.equal(signals.length,24);
+  assert.ok(signals.every(signal=>signal.aborted));
   const {items} = await (await call("api/timeline")).json();
   assert.equal(items[0].kind,"fingerprint");
   assert.ok(items[0].stopped);

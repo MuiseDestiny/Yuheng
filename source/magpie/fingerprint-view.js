@@ -72,7 +72,7 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
   function paintSample(tile, index, sample, finished) {
     const failed = sample?.error || sample?.state === "failed";
     const active = sample?.state === "running" && !failed;
-    const state = failed ? "失败" : active ? "采集中" : sample ? "已返回" : finished ? "未采集" : "排队中";
+    const state = failed ? "失败" : active ? "采集中" : sample ? "已返回" : finished ? "未采集" : "准备中";
     const label = "采样 " + (index + 1);
     const counter = sample ? `${sample.count} / ${sample.expected}` : "—";
     tile.dataset.state = active ? "running" : failed ? "failed" : sample ? "done" : "idle";
