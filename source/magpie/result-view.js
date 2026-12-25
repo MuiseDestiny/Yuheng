@@ -3,24 +3,31 @@ import { formatFirstTokenDelay } from "../public/duration.js";
 import { readUsage } from "../public/usage-metrics.js";
 import { resultTokenCount } from "../public/benchmark.js";
 
+function providerFallback(info) {
+  if (info?.routing) return "git-compare-arrows";
+  return info?.provider === "openai" ? "openai" : "server";
+}
+
 // Streaming updates reuse the image, including its fallback after a decode error.
 const paintedMarks = new WeakMap();
 export function renderProviderMark(mark, info, platform, node, icon) {
   const src = platform.icons.get(info?.provider);
-  const fallback = info?.routing ? "git-compare-arrows" : "server";
+  const fallback = providerFallback(info);
   const key = src?.startsWith("data:image/") ? src : fallback;
   if (paintedMarks.get(mark) === key) return;
   paintedMarks.set(mark, key);
   mark.setAttribute("aria-hidden", "true");
-  if (key === fallback) {
-    mark.replaceChildren(icon(fallback));
-    return;
+  function showFallback() {
+    const symbol = icon(fallback);
+    if (fallback === "openai") symbol.classList.replace("icon", "provider-logo");
+    mark.replaceChildren(symbol);
   }
+  if (key === fallback) return showFallback();
   const image = node("img");
   image.alt = "";
   image.draggable = false;
   image.addEventListener("error", () => {
-    if (image.parentElement === mark) mark.replaceChildren(icon(fallback));
+    if (image.parentElement === mark) showFallback();
   }, {once:true});
   image.src = src;
   mark.replaceChildren(image);

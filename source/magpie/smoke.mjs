@@ -1962,6 +1962,28 @@ try {
     }
     await screenshot("fingerprint-tones-"+theme);
   }
+  // The same model can come from OpenAI or another provider with its own mark.
+  fixtures.push("openai/gpt-demo");
+  await writeFile(markPaths.stateFile,JSON.stringify({providers:{providers:[
+    {id:"alpha",icon:"codex-color"}, {id:"openai",icon:"openai"},
+  ]}}));
+  for (const theme of ["light","dark"]) {
+    await page.goto("http://localhost:3456/?theme="+theme);
+    await $("body.ready").waitFor();
+    await $("label[for=modePelican]").click();
+    await $(".model-search").fill("openai");
+    const choice = $('.model-choice[data-provider="openai"]');
+    await choice.locator("input").check();
+    const heading = $('#svgResults .svg-result-heading:has(.target-source:has-text("openai"))');
+    for (const container of [choice,heading]) {
+      const logo = container.locator("svg.provider-logo");
+      assert.equal(await logo.locator("use").getAttribute("href"),"#openai");
+      assert.ok(await logo.evaluate(svg=>svg.getBBox().width > 10 && getComputedStyle(svg).stroke === "none"));
+    }
+    await checkProviderLogo($("#svgResults .svg-result-heading:has(.target-source:has-text('alpha'))").first());
+    await heading.scrollIntoViewIfNeeded();
+    await screenshot("openai-"+theme);
+  }
   assert.ok(errors.length<=1 && errors.every(text=>text.includes("403")),JSON.stringify(errors));
   console.log("UI smoke passed");
 } catch(e) {

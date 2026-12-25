@@ -17495,23 +17495,29 @@ function outputSpeed(result) {
 }
 
 // magpie/result-view.js
+function providerFallback(info) {
+  if (info?.routing) return "git-compare-arrows";
+  return info?.provider === "openai" ? "openai" : "server";
+}
 var paintedMarks = /* @__PURE__ */ new WeakMap();
 function renderProviderMark(mark, info, platform2, node2, icon2) {
   const src = platform2.icons.get(info?.provider);
-  const fallback = info?.routing ? "git-compare-arrows" : "server";
+  const fallback = providerFallback(info);
   const key2 = src?.startsWith("data:image/") ? src : fallback;
   if (paintedMarks.get(mark) === key2) return;
   paintedMarks.set(mark, key2);
   mark.setAttribute("aria-hidden", "true");
-  if (key2 === fallback) {
-    mark.replaceChildren(icon2(fallback));
-    return;
+  function showFallback() {
+    const symbol = icon2(fallback);
+    if (fallback === "openai") symbol.classList.replace("icon", "provider-logo");
+    mark.replaceChildren(symbol);
   }
+  if (key2 === fallback) return showFallback();
   const image = node2("img");
   image.alt = "";
   image.draggable = false;
   image.addEventListener("error", () => {
-    if (image.parentElement === mark) mark.replaceChildren(icon2(fallback));
+    if (image.parentElement === mark) showFallback();
   }, { once: true });
   image.src = src;
   mark.replaceChildren(image);
