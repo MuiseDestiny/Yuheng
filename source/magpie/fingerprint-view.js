@@ -1,5 +1,5 @@
 import { readComparisonStream } from "../public/ndjson.js";
-import { renderTargetSource, targetInfo } from "./result-view.js";
+import { renderTargetSource, targetInfo, renderProviderMark } from "./result-view.js";
 import { animateDisclosure } from "./disclosure.js";
 import { fingerprintTone } from "./fingerprint-match.js";
 
@@ -34,7 +34,7 @@ export function rankingTable(node, candidates, caption) {
   return [table, node("small","",note)];
 }
 
-export function fingerprintView({ui, platform, configs, selectedIds, icon, node, showToast, update, renderProviderIcon}) {
+export function fingerprintView({ui, platform, configs, selectedIds, icon, node, showToast, update}) {
   const tab = node("label","mode-option");
   tab.htmlFor = "modeFingerprint";
   const radio = node("input");
@@ -107,8 +107,6 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
     });
     const identity = node("div","fp-identity");
     const mark = node("span","provider-icon");
-    if (info.family) renderProviderIcon(mark,info.family);
-    else mark.append(icon("fingerprint-pattern"));
     const target = node("div","fp-target");
     const name = node("div","result-name");
     name.append(node("strong","",config.name));
@@ -120,7 +118,7 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
     identity.append(mark,target);
     title.append(identity,retry);
     item.append(title);
-    return {item,retry,targetLabel,source};
+    return {item,retry,targetLabel,source,mark};
   }
   function renderResult(card, id, result) {
     const {item,targetLabel} = card;
@@ -233,7 +231,8 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
         cards.set(id,card);
       }
       if (card.result !== result || !card.item.isConnected) renderResult(card,id,result);
-      renderTargetSource(card.source,info,info.subtitle,info.title,platform,node,icon);
+      renderProviderMark(card.mark, info, platform, node, icon);
+      renderTargetSource(card.source, info);
       card.retry.disabled = Boolean(controller || !reference);
       const at = list.children[index];
       if (at !== card.item) list.insertBefore(card.item,at || null);

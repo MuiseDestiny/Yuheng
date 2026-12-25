@@ -505,6 +505,18 @@ try {
   await sourceLogo.evaluate(image=>image.decode());
   assert.ok(await sourceLogo.evaluate(image=>image.naturalWidth>0));
   const sourceLogoData = await sourceLogo.getAttribute("src");
+  async function checkProviderLogo(container) {
+    const logo = container.locator(".provider-icon > img");
+    assert.equal(await logo.count(), 1);
+    assert.equal(await logo.getAttribute("src"), sourceLogoData);
+    assert.ok(await logo.evaluate(async image => {
+      await image.decode();
+      const box = image.getBoundingClientRect();
+      const parent = image.parentElement.getBoundingClientRect();
+      return box.width >= 20 && box.width <= parent.width && box.height <= parent.height;
+    }));
+    assert.equal(await container.locator(".target-source :is(img,svg), .provider-icon svg").count(), 0);
+  }
   assert.equal(await $('.model-choice[data-provider="beta"] .provider-mark svg').count(),2);
   assert.equal(await $(".all-count").textContent(),"10");
   assert.equal(await $(".model-choice:visible").count(),10);
@@ -606,6 +618,7 @@ try {
   assert.equal(await $(".picked-count").textContent(),"1");
   await $(".model-choice:visible .model-edit").click();
   assert.equal(await $("#modelDialog .settings-route").textContent(),"alpha · 实验账号");
+  await checkProviderLogo($("#modelDialog"));
   assert.ok(await $("#modelDialog .result-paused").isVisible());
   assert.equal(await $("#settingsModelId").textContent(),"alpha/gpt-demo");
   assert.ok(await $("#modelId").isHidden());
@@ -770,7 +783,7 @@ try {
   assert.equal(await $(".fp-top strong:visible").count(),1);
   assert.match(await $(".fp-score").textContent(),/%/);
   assert.equal(await $(".fp-card .fp-source").textContent(),"alpha · 实验账号");
-  assert.equal(await $(".fp-card .fp-source img").getAttribute("src"),sourceLogoData);
+  await checkProviderLogo($(".fp-identity"));
   assert.equal(await $(".fp-card .result-paused").textContent(),"已停用");
   await $('.tl-run[data-kind="fingerprint"]').waitFor();
   const leaderboard = $(".model-ranking");
@@ -851,6 +864,7 @@ try {
   await $("label[for=modeAudit]").click();
   assert.ok(await undoNotice.isHidden());
   assert.match(await $(".audit-target").textContent(),/已停用/);
+  await checkProviderLogo($(".audit-target-info"));
   await selectedView.click();
   assert.equal(await $(".sidebar input[type=radio]:visible").count(),1);
   assert.ok(await paused.isVisible());
@@ -860,6 +874,7 @@ try {
   await $(".model-search").fill("-");
   await $(".model-choice:not(.account-choice) input").nth(1).check();
   assert.match(await $(".audit-target").textContent(),/beta\//);
+  assert.equal(await $(".audit-target-info .provider-icon use").getAttribute("href"), "#server");
   await $("label[for=modeCandy]").click();
   assert.ok(await paused.isChecked());
   await paused.uncheck();
@@ -943,7 +958,8 @@ try {
   await $("#runCaption").getByText("2 / 2 完成").waitFor();
   assert.equal(await $(".answer-value").first().textContent(),"21");
   const detail = $("#resultDialog");
-  await $("#testRows .row-actions button").first().click();
+  await $("#testRows .test-row:has(.target-source:has-text('alpha')) .row-actions button").first().click();
+  await checkProviderLogo(detail);
   assert.equal(await detail.locator(".detail-verdict").innerText(),"正确");
   assert.ok(await detail.locator(".detail-cost").isHidden());
   assert.doesNotMatch(await detail.innerText(),/— USD/);
@@ -999,7 +1015,7 @@ try {
   assert.equal(await $(".answer-value").count(),0);
   await $("body").evaluate(()=>{window.holdDrawing=true;});
   await $("#startTest").click();
-  await $("#svgResults .svg-result-open").first().click();
+  await $("#svgResults .svg-result-card:has(.target-source:has-text('alpha')) .svg-result-open").first().click();
   const drawingDialog = $("#svgDetailDialog");
   const settleDrawing = () => drawingDialog.evaluate(async dialog=>{
     await Promise.all(dialog.getAnimations().map(a=>a.finished));
@@ -1009,6 +1025,7 @@ try {
   const previewTab = drawingDialog.getByRole("button",{name:"预览",exact:true});
   await drawingDialog.getByText("等待模型响应").waitFor();
   await settleDrawing();
+  await checkProviderLogo(drawingDialog);
   const emptyBounds = await drawingDialog.boundingBox();
   await $("body").evaluate(()=>window.thinkDrawing());
   await drawingDialog.getByText("模型正在思考").waitFor();
@@ -1130,7 +1147,8 @@ try {
   await $("#svgResults input").first().check();
   await $("#svgResults input").nth(1).check();
   await $("#svgCompareButton").click();
-  await $("#svgCompareDialog img").nth(1).waitFor();
+  await $("#svgCompareDialog .svg-detail-preview img").nth(1).waitFor();
+  await checkProviderLogo($("#svgCompareDialog .svg-result-model:has(.target-source:has-text('alpha'))"));
   await screenshot("svg-compare");
   await page.keyboard.press("Escape");
   await $("label[for=modeCandy]").click();
@@ -1738,7 +1756,7 @@ try {
   await $("#refresh").click();
   await $('.model-choice[data-provider="auto"] .model-edit').click();
   assert.equal(await $("#settingsRoute").innerText(),"自动路由");
-  assert.equal(await $("#modelDialog .provider-icon").getAttribute("data-provider"),"anthropic");
+  assert.equal(await $("#modelDialog .provider-icon use").getAttribute("href"),"#git-compare-arrows");
   assert.ok(await $("#modelDialog .result-paused").isHidden());
   await page.setViewportSize({width:847,height:542});
   await screenshot("settings-routing");
@@ -1829,10 +1847,10 @@ try {
     await $('#startTest[data-stopping="false"]').waitFor();
     assert.ok(Math.abs(await measureTop(anchor)-moved)<=1,"completion preserves the latest position");
   }
-  assert.equal(await $("#testRows .row-model-info small:has-text('alpha') img").first().getAttribute("src"),sourceLogoData);
+  await checkProviderLogo($("#testRows .row-model:has(small:has-text('alpha'))").first());
   await checkRetry($("#testRows .row-actions button:last-child").last(),$("#testRows .test-row").first());
   await $("label[for=modePelican]").click();
-  assert.equal(await $("#svgResults .target-source:has-text('alpha') img").first().getAttribute("src"),sourceLogoData);
+  await checkProviderLogo($("#svgResults .svg-result-heading:has(.target-source:has-text('alpha'))").first());
   await checkRetry($("#svgResults .svg-result-retry").last(),$("#svgResults .svg-result-card").first());
   await $("label[for=modeAudit]").click();
   const probe = $("#auditChecks .check-card").nth(5);

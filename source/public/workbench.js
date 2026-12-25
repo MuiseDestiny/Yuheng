@@ -16,7 +16,6 @@ import { normalizeTestRounds, runRepeatedTests } from "./experiment-runner.js";
 import { buildComparePrompt, buildConversationMessages } from "./cache-probe.js";
 import { AUDIT_CHECKS, AUDIT_CONFIDENCE_LABELS, AUDIT_STATUS_LABELS, AUDIT_LEVEL_LABELS, AUDIT_VERIFICATION_LABELS, auditAdvice, auditGrade, auditRisks, createAuditExport, createAuditReport, estimateAuditRequests, normalizeAuditReport, sanitizeAuditCheck } from "./audit-view.js";
 import { extractSvgOutput, renderSvgImage } from "./svg-output.js";
-import { modelFamilyIconFor, providerIconFor } from "./provider-icon.js";
 
 const KEYS = {
   benchmark: "apicheck.benchmark.v1",
@@ -53,7 +52,7 @@ import { openWorkspace, copyOutput } from "../magpie/platform.js";
 import { mount, formatModelRow } from "../magpie/layout.js";
 import { animateDisclosure } from "../magpie/disclosure.js";
 import { gatewayReport, gatewayChecks, coverageNote } from "../magpie/audit.js";
-import { arrangeResult, renderTargetSource, targetInfo, updateResultFields, mountResultDetail } from "../magpie/result-view.js";
+import { arrangeResult, renderProviderMark, renderTargetSource, targetInfo, updateResultFields, mountResultDetail } from "../magpie/result-view.js";
 import { keepWorkspacePosition } from "../magpie/workspace-scroll.js";
 import { createRankings } from "../magpie/ranking-view.js";
 import { createTasks, taskVerdict, taskSummary, taskExport, taskHistoryEntry } from "../magpie/prompts.js";
@@ -498,22 +497,6 @@ const svgCards = new Map();
 const svgCompareIds = new Set();
 const SVG_COMPARE_LIMIT = 2;
 
-function renderProviderIcon(providerIcon, provider) {
-  if (providerIcon.dataset.provider !== provider.provider) {
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("aria-hidden", "true");
-    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-    use.setAttribute("href", `#${provider.id}`);
-    svg.append(use);
-    providerIcon.replaceChildren(svg);
-    providerIcon.dataset.provider = provider.provider;
-    providerIcon.setAttribute("role", "img");
-  }
-  if (providerIcon.title !== provider.label) {
-    providerIcon.setAttribute("aria-label", provider.label);
-    providerIcon.title = provider.label;
-  }
-}
 
 function createSvgCard(result) {
   const card = node("article", "svg-result-card");
@@ -555,15 +538,14 @@ function svgEmptyStatus(result, issue = modelIssue(result.error)) {
   return issue?.label || (result.error || result.notice ? "绘图未完成" : "未返回 SVG");
 }
 
-function updateSvgCard(result, provider) {
+function updateSvgCard(result, info) {
   const card = svgCards.get(result.id);
   if (!card) return;
   card.name.textContent = result.name;
   card.name.title = result.name;
-  const info = targetInfo(configs.find(c => c.id === result.id) || result,platform,result.model);
-  renderTargetSource(card.modelId,info,info.subtitle,info.title,platform,node,icon);
+  renderTargetSource(card.modelId, info);
   card.selectForCompare.setAttribute("aria-label", `选择 ${result.name}（${result.model}）的绘图进行对比`);
-  renderProviderIcon(card.providerIcon, modelFamilyIconFor(result.model) || provider);
+  renderProviderMark(card.providerIcon, info, platform, node, icon);
   card.canCompare = !result.loading && !result.pending;
   const issue = modelIssue(result.error);
   renderSvgImage(card.preview, result.text, {
@@ -617,7 +599,12 @@ function openSvgCompare() {
   ui.svgComparePanels.replaceChildren(...pair.map((result) => {
     const panel = node("section", "svg-compare-panel");
     const model = node("div", "svg-result-model");
-    model.append(node("strong", "", result.name), node("span", "mono", result.model));
+    const info = targetInfo(configs.find(c => c.id === result.id) || result, platform, result.model);
+    const mark = node("span", "provider-icon");
+    const subtitle = node("span");
+    renderProviderMark(mark, info, platform, node, icon);
+    renderTargetSource(subtitle, info);
+    model.append(mark, node("strong", "", result.name), subtitle);
     const preview = node("div", "svg-detail-preview");
     renderSvgImage(preview, result.text, { label: `${result.name} 绘制的鹈鹕骑自行车` });
     panel.append(model, preview);
@@ -694,10 +681,9 @@ function updateTestRow(result) {
   const config = configs.find(c => c.id === result.id) || result;
   const info = targetInfo(config,platform,result.model);
   elements.name.title = result.name;
-  renderTargetSource(elements.modelId,info,info.subtitle,info.title,platform,node,icon);
+  renderTargetSource(elements.modelId, info);
   elements.paused.hidden = !info.paused;
-  const provider = info.family || providerIconFor(result, config);
-  renderProviderIcon(elements.providerIcon, provider);
+  renderProviderMark(elements.providerIcon, info, platform, node, icon);
   const svgTest = BENCHMARK === SVG_BENCHMARK;
   const answer = svgTest || BENCHMARK.custom ? null : normalizeAnswer(result.text);
   if (result.text) {
@@ -730,7 +716,7 @@ function updateTestRow(result) {
   elements.detail.disabled = Boolean(result.pending);
   renderHistory(elements, result);
   updateResultFields(elements,result,usage,cacheFraction,formatCount,formatPercent);
-  updateSvgCard(result, provider);
+  updateSvgCard(result, info);
 }
 
 function visibleResults() {
@@ -1670,10 +1656,10 @@ async function refreshModels() {
   }
   return removed.length;
 }
-const updateDetail = mountResultDetail({ui,node,icon,platform,renderProviderIcon,formatCount,formatMoney,verdictBadge});
+const updateDetail = mountResultDetail({ui,node,icon,platform,formatCount,formatMoney,verdictBadge});
 const {openDrawing,updateDrawing,rememberDeselection,settings} = mount({
   ui, icon, node, platform, rankings, configs: () => configs, showToast, refresh: refreshModels,
-  openDialog, renderProviderIcon, copyText, toggleSelection, rowForModel,
+  openDialog, copyText, toggleSelection, rowForModel,
   editor: {
     current: () => BENCHMARK,
     apply(text) {

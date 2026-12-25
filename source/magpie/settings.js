@@ -1,8 +1,8 @@
-import { targetInfo } from "./result-view.js";
+import { targetInfo, renderProviderMark } from "./result-view.js";
 
 // Keep the workbench's native fields, validation and submit handlers. Magpie
 // owns the connection and model ID, so only the local overrides are editable.
-export function mountSettings({ui, node, icon, platform, openDialog, renderProviderIcon, copyText}) {
+export function mountSettings({ui, node, icon, platform, openDialog, copyText}) {
   const {modelDialog, batchDialog, modelForm, batchForm, advancedParameters, pricingParameters} = ui;
   ui.batchModelEnabled.closest(".batch-field").remove();
   ui.modelBaseUrl.closest(".form-field").remove();
@@ -108,11 +108,7 @@ export function mountSettings({ui, node, icon, platform, openDialog, renderProvi
     edit(config) {
       if (!config) return;
       const info = targetInfo(config,platform);
-      const mark = node("span","provider-icon");
-      if (info.family) renderProviderIcon(mark,info.family);
-      else mark.append(icon("server"));
-      model.mark.replaceWith(mark);
-      model.mark = mark;
+      renderProviderMark(model.mark, info, platform, node, icon);
       route.textContent = route.title = info.routeLabel;
       paused.hidden = !info.paused;
       path.textContent = path.title = config.model;

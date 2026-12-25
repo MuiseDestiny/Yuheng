@@ -1,10 +1,10 @@
 import { extractSvgOutput, renderSvgImage } from "../public/svg-output.js";
 import { formatFirstTokenDelay } from "../public/duration.js";
-import { targetInfo } from "./result-view.js";
+import { targetInfo, renderProviderMark } from "./result-view.js";
 
 // The workbench and archived drawings share one native dialog. Never insert
 // model-provided markup into the document or look up a past run by selection.
-export function mountDrawingView({ ui, node, icon, openDialog, platform, renderProviderIcon, copyText }) {
+export function mountDrawingView({ ui, node, icon, openDialog, platform, copyText }) {
   const dialog = ui.svgDetailDialog;
   const stage = ui.svgDetailPreview;
   const toolbar = node("div","drawing-zoom");
@@ -136,14 +136,7 @@ export function mountDrawingView({ ui, node, icon, openDialog, platform, renderP
     const parts = [info.subtitle, (at ? result.paused : info.paused) && "已停用", at && new Date(at).toLocaleString("zh-CN",{hour12:false})];
     ui.svgDetailModel.textContent = parts.filter(Boolean).join(" · ");
     ui.svgDetailModel.title = ui.svgDetailModel.textContent;
-    if (info.family) renderProviderIcon(brand,info.family);
-    else if (brand.dataset.provider !== "drawing") {
-      brand.dataset.provider = "drawing";
-      brand.removeAttribute("aria-label");
-      brand.removeAttribute("role");
-      brand.title = "";
-      brand.replaceChildren(icon("pencil"));
-    }
+    renderProviderMark(brand, info, platform, node, icon);
     note.textContent = problem;
     note.hidden = !problem;
     if (source.textContent !== text) {

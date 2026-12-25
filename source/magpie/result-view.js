@@ -1,34 +1,43 @@
-import { modelFamilyIconFor } from "../public/provider-icon.js";
 import { outputSpeed } from "./speed.js";
 import { formatFirstTokenDelay } from "../public/duration.js";
 import { readUsage } from "../public/usage-metrics.js";
 import { resultTokenCount } from "../public/benchmark.js";
 
-export function providerMark(info, platform, node, icon) {
-  const mark = node("span","provider-mark");
-  mark.setAttribute("aria-hidden","true");
+// Streaming updates reuse the image, including its fallback after a decode error.
+const paintedMarks = new WeakMap();
+export function renderProviderMark(mark, info, platform, node, icon) {
   const src = platform.icons.get(info?.provider);
-  const fallback = () => mark.replaceChildren(icon(info?.routing ? "git-compare-arrows" : "server"));
-  if (src?.startsWith("data:image/")) {
-    const image = node("img");
-    image.alt = "";
-    image.draggable = false;
-    image.addEventListener("error",fallback,{once:true});
-    image.src = src;
-    mark.append(image);
-  } else fallback();
+  const fallback = info?.routing ? "git-compare-arrows" : "server";
+  const key = src?.startsWith("data:image/") ? src : fallback;
+  if (paintedMarks.get(mark) === key) return;
+  paintedMarks.set(mark, key);
+  mark.setAttribute("aria-hidden", "true");
+  if (key === fallback) {
+    mark.replaceChildren(icon(fallback));
+    return;
+  }
+  const image = node("img");
+  image.alt = "";
+  image.draggable = false;
+  image.addEventListener("error", () => {
+    if (image.parentElement === mark) mark.replaceChildren(icon(fallback));
+  }, {once:true});
+  image.src = src;
+  mark.replaceChildren(image);
+}
+
+export function providerMark(info, platform, node, icon) {
+  const mark = node("span", "provider-mark");
+  renderProviderMark(mark, info, platform, node, icon);
   return mark;
 }
 
-const paintedSources = new WeakMap();
-export function renderTargetSource(element, info, subtitle, title, platform, node, icon) {
-  const mark = platform.icons.get(info?.provider) || Boolean(info?.routing);
-  if (paintedSources.get(element) === mark &&
-      element.title === title && element.textContent === subtitle && element.firstElementChild) return;
+export function renderTargetSource(element, info) {
+  if (element.title === info.title && element.textContent === info.subtitle) return;
+  element.classList.remove("mono");
   element.classList.add("target-source");
-  element.title = title;
-  element.replaceChildren(providerMark(info,platform,node,icon),node("span","target-source-text",subtitle));
-  paintedSources.set(element,mark);
+  element.title = info.title;
+  element.textContent = info.subtitle;
 }
 
 // The selected route is stable even when a gateway returns another model ID.
@@ -42,12 +51,11 @@ export function targetInfo(config, platform, returnedModel = config.model) {
   const routeLabel = [source,route].filter(Boolean).join(" · ");
   const subtitle = config.name === model ? routeLabel : routeLabel + " · " + model;
   const title = [config.model,returnedModel !== config.model && "返回模型 " + returnedModel,subtitle].filter(Boolean).join("\n");
-  return { routeLabel,subtitle,title,paused:account?.enabled === false, family:modelFamilyIconFor(config.model),
-    provider:info?.provider, routing:info?.routing };
+  return { routeLabel,subtitle,title,paused:account?.enabled === false, provider:info?.provider, routing:info?.routing };
 }
 
 // Keep the answer and expanded reasoning mounted during streaming updates.
-export function mountResultDetail({ui,node,icon,platform,renderProviderIcon,formatCount,formatMoney,verdictBadge}) {
+export function mountResultDetail({ui,node,icon,platform,formatCount,formatMoney,verdictBadge}) {
   const {resultDialog:dialog,resultDialogHeading:heading,resultDetailModel:subtitle,resultDetailMeta:meta} = ui;
   const header = dialog.querySelector(".modal-heading");
   const mark = node("span","provider-icon");
@@ -82,7 +90,8 @@ export function mountResultDetail({ui,node,icon,platform,renderProviderIcon,form
     const speed = outputSpeed(result);
     const usage = readUsage(result.usage);
     const badge = verdictBadge(result);
-    renderTargetSource(subtitle,info,info.subtitle,info.title,platform,node,icon);
+    renderProviderMark(mark, info, platform, node, icon);
+    renderTargetSource(subtitle, info);
     const key = JSON.stringify([result.id,result.name,info,badge.dataset?.state,result.firstTokenMs,speed,usage,result.cost]);
     if (key === previous) return;
     previous = key;
@@ -90,14 +99,6 @@ export function mountResultDetail({ui,node,icon,platform,renderProviderIcon,form
     heading.title = info.title;
     paused.hidden = !info.paused;
     verdict.replaceChildren(badge);
-    if (info.family) renderProviderIcon(mark,info.family);
-    else {
-      mark.removeAttribute("data-provider");
-      mark.removeAttribute("role");
-      mark.removeAttribute("aria-label");
-      mark.title = "";
-      mark.replaceChildren(icon("server"));
-    }
     first.value.textContent = formatFirstTokenDelay(result.firstTokenMs);
     rate.term.textContent = speed?.metric || "输出速率";
     rate.value.textContent = speed?.value || "—";

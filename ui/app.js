@@ -17007,24 +17007,6 @@ function createAuditExport(report) {
   };
 }
 
-// public/provider-icon.js
-var OPENAI_WIRES = /* @__PURE__ */ new Set(["responses", "chat-completions"]);
-var OPENAI_ICON = { id: "openai", provider: "openai" };
-var CLAUDE_ICON = { id: "claude", provider: "anthropic" };
-var GEMINI_ICON = { id: "gemini", provider: "gemini" };
-function modelFamilyIconFor(model) {
-  const name = String(model ?? "").trim().split("/").at(-1);
-  if (/^(?:gpt|chatgpt|o[134])(?:[-.:]|$)/i.test(name)) return { ...OPENAI_ICON, label: "OpenAI \u6A21\u578B\u7CFB\u5217" };
-  if (/^claude(?:[-.:]|$)/i.test(name)) return { ...CLAUDE_ICON, label: "Anthropic Claude \u6A21\u578B\u7CFB\u5217" };
-  if (/^gemini(?:[-.:]|$)/i.test(name)) return { ...GEMINI_ICON, label: "Google Gemini \u6A21\u578B\u7CFB\u5217" };
-  return null;
-}
-function providerIconFor(result = {}, config = {}) {
-  const wire = result?.wire === "anthropic" || result?.wire === "gemini" || OPENAI_WIRES.has(result?.wire) ? result.wire : config?.wire ?? result?.wire;
-  if (wire === "gemini") return { ...GEMINI_ICON, label: "Google Gemini \u539F\u751F\u534F\u8BAE" };
-  return wire === "anthropic" ? { ...CLAUDE_ICON, label: "Anthropic Messages \u534F\u8BAE" } : { ...OPENAI_ICON, label: "OpenAI \u517C\u5BB9\u534F\u8BAE" };
-}
-
 // magpie/gateway.mjs
 var gatewayConfig = { baseUrl: "https://magpie.local", apiKey: "via-host" };
 
@@ -17513,29 +17495,38 @@ function outputSpeed(result) {
 }
 
 // magpie/result-view.js
+var paintedMarks = /* @__PURE__ */ new WeakMap();
+function renderProviderMark(mark, info, platform2, node2, icon2) {
+  const src = platform2.icons.get(info?.provider);
+  const fallback = info?.routing ? "git-compare-arrows" : "server";
+  const key2 = src?.startsWith("data:image/") ? src : fallback;
+  if (paintedMarks.get(mark) === key2) return;
+  paintedMarks.set(mark, key2);
+  mark.setAttribute("aria-hidden", "true");
+  if (key2 === fallback) {
+    mark.replaceChildren(icon2(fallback));
+    return;
+  }
+  const image = node2("img");
+  image.alt = "";
+  image.draggable = false;
+  image.addEventListener("error", () => {
+    if (image.parentElement === mark) mark.replaceChildren(icon2(fallback));
+  }, { once: true });
+  image.src = src;
+  mark.replaceChildren(image);
+}
 function providerMark(info, platform2, node2, icon2) {
   const mark = node2("span", "provider-mark");
-  mark.setAttribute("aria-hidden", "true");
-  const src = platform2.icons.get(info?.provider);
-  const fallback = () => mark.replaceChildren(icon2(info?.routing ? "git-compare-arrows" : "server"));
-  if (src?.startsWith("data:image/")) {
-    const image = node2("img");
-    image.alt = "";
-    image.draggable = false;
-    image.addEventListener("error", fallback, { once: true });
-    image.src = src;
-    mark.append(image);
-  } else fallback();
+  renderProviderMark(mark, info, platform2, node2, icon2);
   return mark;
 }
-var paintedSources = /* @__PURE__ */ new WeakMap();
-function renderTargetSource(element, info, subtitle, title, platform2, node2, icon2) {
-  const mark = platform2.icons.get(info?.provider) || Boolean(info?.routing);
-  if (paintedSources.get(element) === mark && element.title === title && element.textContent === subtitle && element.firstElementChild) return;
+function renderTargetSource(element, info) {
+  if (element.title === info.title && element.textContent === info.subtitle) return;
+  element.classList.remove("mono");
   element.classList.add("target-source");
-  element.title = title;
-  element.replaceChildren(providerMark(info, platform2, node2, icon2), node2("span", "target-source-text", subtitle));
-  paintedSources.set(element, mark);
+  element.title = info.title;
+  element.textContent = info.subtitle;
 }
 function targetInfo(config, platform2, returnedModel = config.model) {
   const info = platform2.directory.get(config.model);
@@ -17546,17 +17537,9 @@ function targetInfo(config, platform2, returnedModel = config.model) {
   const routeLabel = [source, route].filter(Boolean).join(" \xB7 ");
   const subtitle = config.name === model ? routeLabel : routeLabel + " \xB7 " + model;
   const title = [config.model, returnedModel !== config.model && "\u8FD4\u56DE\u6A21\u578B " + returnedModel, subtitle].filter(Boolean).join("\n");
-  return {
-    routeLabel,
-    subtitle,
-    title,
-    paused: account?.enabled === false,
-    family: modelFamilyIconFor(config.model),
-    provider: info?.provider,
-    routing: info?.routing
-  };
+  return { routeLabel, subtitle, title, paused: account?.enabled === false, provider: info?.provider, routing: info?.routing };
 }
-function mountResultDetail({ ui: ui2, node: node2, icon: icon2, platform: platform2, renderProviderIcon: renderProviderIcon2, formatCount: formatCount2, formatMoney: formatMoney2, verdictBadge: verdictBadge2 }) {
+function mountResultDetail({ ui: ui2, node: node2, icon: icon2, platform: platform2, formatCount: formatCount2, formatMoney: formatMoney2, verdictBadge: verdictBadge2 }) {
   const { resultDialog: dialog, resultDialogHeading: heading, resultDetailModel: subtitle, resultDetailMeta: meta } = ui2;
   const header = dialog.querySelector(".modal-heading");
   const mark = node2("span", "provider-icon");
@@ -17591,7 +17574,8 @@ function mountResultDetail({ ui: ui2, node: node2, icon: icon2, platform: platfo
     const speed = outputSpeed(result);
     const usage = readUsage(result.usage);
     const badge = verdictBadge2(result);
-    renderTargetSource(subtitle, info, info.subtitle, info.title, platform2, node2, icon2);
+    renderProviderMark(mark, info, platform2, node2, icon2);
+    renderTargetSource(subtitle, info);
     const key2 = JSON.stringify([result.id, result.name, info, badge.dataset?.state, result.firstTokenMs, speed, usage, result.cost]);
     if (key2 === previous) return;
     previous = key2;
@@ -17599,14 +17583,6 @@ function mountResultDetail({ ui: ui2, node: node2, icon: icon2, platform: platfo
     heading.title = info.title;
     paused.hidden = !info.paused;
     verdict.replaceChildren(badge);
-    if (info.family) renderProviderIcon2(mark, info.family);
-    else {
-      mark.removeAttribute("data-provider");
-      mark.removeAttribute("role");
-      mark.removeAttribute("aria-label");
-      mark.title = "";
-      mark.replaceChildren(icon2("server"));
-    }
     first.value.textContent = formatFirstTokenDelay(result.firstTokenMs);
     rate.term.textContent = speed?.metric || "\u8F93\u51FA\u901F\u7387";
     rate.value.textContent = speed?.value || "\u2014";
@@ -17770,7 +17746,7 @@ function rankingTable(node2, candidates, caption) {
   const note = candidates[0].probability == null ? "\u5F53\u524D\u6837\u672C\u4EC5\u652F\u6301\u6392\u5E8F\uFF0C\u6CA1\u6709\u6821\u51C6\u6982\u7387\u3002" : "\u767E\u5206\u6BD4\u4E3A\u53C2\u8003\u5E93\u5185\u76F8\u5BF9\u6982\u7387\uFF0C\u4E0D\u5305\u542B\u5E93\u5916\u6A21\u578B\u3002";
   return [table, node2("small", "", note)];
 }
-function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, selectedIds, icon: icon2, node: node2, showToast: showToast2, update, renderProviderIcon: renderProviderIcon2 }) {
+function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, selectedIds, icon: icon2, node: node2, showToast: showToast2, update }) {
   const tab = node2("label", "mode-option");
   tab.htmlFor = "modeFingerprint";
   const radio = node2("input");
@@ -17842,8 +17818,6 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
     });
     const identity = node2("div", "fp-identity");
     const mark2 = node2("span", "provider-icon");
-    if (info2.family) renderProviderIcon2(mark2, info2.family);
-    else mark2.append(icon2("fingerprint-pattern"));
     const target = node2("div", "fp-target");
     const name = node2("div", "result-name");
     name.append(node2("strong", "", config.name));
@@ -17855,7 +17829,7 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
     identity.append(mark2, target);
     title.append(identity, retry);
     item.append(title);
-    return { item, retry, targetLabel, source };
+    return { item, retry, targetLabel, source, mark: mark2 };
   }
   function renderResult(card, id, result) {
     const { item, targetLabel } = card;
@@ -17974,7 +17948,8 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
         cards.set(id, card);
       }
       if (card.result !== result || !card.item.isConnected) renderResult(card, id, result);
-      renderTargetSource(card.source, info2, info2.subtitle, info2.title, platform2, node2, icon2);
+      renderProviderMark(card.mark, info2, platform2, node2, icon2);
+      renderTargetSource(card.source, info2);
       card.retry.disabled = Boolean(controller || !reference);
       const at = list.children[index];
       if (at !== card.item) list.insertBefore(card.item, at || null);
@@ -18563,7 +18538,7 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
 }
 
 // magpie/drawing-view.js
-function mountDrawingView({ ui: ui2, node: node2, icon: icon2, openDialog: openDialog2, platform: platform2, renderProviderIcon: renderProviderIcon2, copyText: copyText2 }) {
+function mountDrawingView({ ui: ui2, node: node2, icon: icon2, openDialog: openDialog2, platform: platform2, copyText: copyText2 }) {
   const dialog = ui2.svgDetailDialog;
   const stage = ui2.svgDetailPreview;
   const toolbar = node2("div", "drawing-zoom");
@@ -18692,14 +18667,7 @@ function mountDrawingView({ ui: ui2, node: node2, icon: icon2, openDialog: openD
     const parts = [info.subtitle, (at ? result.paused : info.paused) && "\u5DF2\u505C\u7528", at && new Date(at).toLocaleString("zh-CN", { hour12: false })];
     ui2.svgDetailModel.textContent = parts.filter(Boolean).join(" \xB7 ");
     ui2.svgDetailModel.title = ui2.svgDetailModel.textContent;
-    if (info.family) renderProviderIcon2(brand, info.family);
-    else if (brand.dataset.provider !== "drawing") {
-      brand.dataset.provider = "drawing";
-      brand.removeAttribute("aria-label");
-      brand.removeAttribute("role");
-      brand.title = "";
-      brand.replaceChildren(icon2("pencil"));
-    }
+    renderProviderMark(brand, info, platform2, node2, icon2);
     note.textContent = problem;
     note.hidden = !problem;
     if (source.textContent !== text3) {
@@ -18823,7 +18791,7 @@ function mountDrawingView({ ui: ui2, node: node2, icon: icon2, openDialog: openD
 }
 
 // magpie/settings.js
-function mountSettings({ ui: ui2, node: node2, icon: icon2, platform: platform2, openDialog: openDialog2, renderProviderIcon: renderProviderIcon2, copyText: copyText2 }) {
+function mountSettings({ ui: ui2, node: node2, icon: icon2, platform: platform2, openDialog: openDialog2, copyText: copyText2 }) {
   const { modelDialog, batchDialog, modelForm, batchForm, advancedParameters, pricingParameters } = ui2;
   ui2.batchModelEnabled.closest(".batch-field").remove();
   ui2.modelBaseUrl.closest(".form-field").remove();
@@ -18925,11 +18893,7 @@ function mountSettings({ ui: ui2, node: node2, icon: icon2, platform: platform2,
     edit(config) {
       if (!config) return;
       const info = targetInfo(config, platform2);
-      const mark = node2("span", "provider-icon");
-      if (info.family) renderProviderIcon2(mark, info.family);
-      else mark.append(icon2("server"));
-      model.mark.replaceWith(mark);
-      model.mark = mark;
+      renderProviderMark(model.mark, info, platform2, node2, icon2);
       route.textContent = route.title = info.routeLabel;
       paused.hidden = !info.paused;
       path2.textContent = path2.title = config.model;
@@ -19300,7 +19264,7 @@ function mountSelectionUndo({ sidebar, ui: ui2, node: node2, icon: icon2, select
   window.addEventListener("pagehide", dismiss);
   return { sync, rememberDeselection: rememberDeselection2 };
 }
-function mount({ ui: ui2, icon: icon2, node: node2, platform: platform2, rankings: rankings2, configs: configs2, showToast: showToast2, refresh, busy, selectedIds, activeAudit, editor, openDialog: openDialog2, renderProviderIcon: renderProviderIcon2, copyText: copyText2, toggleSelection: toggleSelection2, rowForModel: rowForModel2 }) {
+function mount({ ui: ui2, icon: icon2, node: node2, platform: platform2, rankings: rankings2, configs: configs2, showToast: showToast2, refresh, busy, selectedIds, activeAudit, editor, openDialog: openDialog2, copyText: copyText2, toggleSelection: toggleSelection2, rowForModel: rowForModel2 }) {
   const find = (selector) => document.querySelector(selector);
   const top = find(".plugin-bar");
   const sidebar = find(".sidebar");
@@ -19312,13 +19276,16 @@ function mount({ ui: ui2, icon: icon2, node: node2, platform: platform2, ranking
   const actions = find(".plugin-actions");
   actions.append(find(".launch-bar"), ui2.startTest, ui2.auditStart);
   const reload = document.getElementById("refresh");
-  const fingerprint = fingerprintView({ ui: ui2, icon: icon2, node: node2, platform: platform2, configs: configs2, selectedIds, showToast: showToast2, update, renderProviderIcon: renderProviderIcon2 });
+  const fingerprint = fingerprintView({ ui: ui2, icon: icon2, node: node2, platform: platform2, configs: configs2, selectedIds, showToast: showToast2, update });
   const modes2 = [...modeSwitch.querySelectorAll('input[name="mode"]')];
   const indicator = node2("span", "mode-indicator");
   indicator.setAttribute("aria-hidden", "true");
   modeSwitch.append(indicator);
   const auditLabel = node2("strong", "audit-target");
-  find(".audit-config").replaceWith(auditLabel);
+  const auditMark = node2("span", "provider-icon");
+  const auditIdentity = node2("div", "audit-target-info");
+  auditIdentity.append(auditMark, auditLabel);
+  find(".audit-config").replaceWith(auditIdentity);
   reload.append(icon2("rotate-ccw"));
   let refreshing = false;
   reload.addEventListener("click", async () => {
@@ -19423,8 +19390,11 @@ function mount({ ui: ui2, icon: icon2, node: node2, platform: platform2, ranking
     ui2.batchSettings.hidden = audit;
     if (audit) {
       const target = activeAudit() || configs2().find((c) => c.id === ui2.auditConfig.value);
-      if (target) renderTargetSource(auditLabel, platform2.directory.get(target.model), platform2.targetLabel(target), target.model, platform2, node2, icon2);
-      else if (auditLabel.textContent !== "\u8BF7\u9009\u62E9\u4F53\u68C0\u76EE\u6807") auditLabel.textContent = "\u8BF7\u9009\u62E9\u4F53\u68C0\u76EE\u6807";
+      auditMark.hidden = !target;
+      if (target) renderProviderMark(auditMark, platform2.directory.get(target.model), platform2, node2, icon2);
+      auditLabel.title = target?.model || "";
+      const label = target ? platform2.targetLabel(target) : "\u8BF7\u9009\u62E9\u4F53\u68C0\u76EE\u6807";
+      if (auditLabel.textContent !== label) auditLabel.textContent = label;
     }
     for (const row of ui2.modelsList.querySelectorAll(".model-choice")) {
       const input = row.querySelector("input");
@@ -19457,7 +19427,7 @@ function mount({ ui: ui2, icon: icon2, node: node2, platform: platform2, ranking
   ui2.batchSettings.replaceChildren(icon2("settings-2"));
   ui2.batchSettings.title = "\u6279\u91CF\u8BBE\u7F6E";
   ui2.batchSettings.setAttribute("aria-label", "\u6279\u91CF\u8BBE\u7F6E");
-  const settings2 = mountSettings({ ui: ui2, node: node2, icon: icon2, platform: platform2, openDialog: openDialog2, renderProviderIcon: renderProviderIcon2, copyText: copyText2 });
+  const settings2 = mountSettings({ ui: ui2, node: node2, icon: icon2, platform: platform2, openDialog: openDialog2, copyText: copyText2 });
   ui2.modelsList.addEventListener("change", (event) => {
     if (!ui2.modeAudit.checked || !event.target.matches('input[type="radio"]')) return;
     event.stopPropagation();
@@ -19488,7 +19458,7 @@ function mount({ ui: ui2, icon: icon2, node: node2, platform: platform2, ranking
   ui2.noResults.querySelector("h3").textContent = "\u9009\u62E9\u8981\u5BF9\u6BD4\u7684\u6A21\u578B";
   ui2.noResults.querySelector("p").textContent = "\u6700\u591A\u540C\u65F6\u6D4B\u8BD5 8 \u4E2A\u6A21\u578B\uFF0C\u5728\u8FD9\u91CC\u67E5\u770B\u7B54\u6848\u3001\u8017\u65F6\u548C\u7528\u91CF\u3002";
   ui2.emptyAddModel.remove();
-  const { drawingPreview, openDrawing: openDrawing2, updateDrawing: updateDrawing2 } = mountDrawingView({ ui: ui2, node: node2, icon: icon2, openDialog: openDialog2, platform: platform2, renderProviderIcon: renderProviderIcon2, copyText: copyText2 });
+  const { drawingPreview, openDrawing: openDrawing2, updateDrawing: updateDrawing2 } = mountDrawingView({ ui: ui2, node: node2, icon: icon2, openDialog: openDialog2, platform: platform2, copyText: copyText2 });
   workspace.append(rankings2.panel);
   mountTimeline(workspace, { platform: platform2, node: node2, icon: icon2, drawingPreview, rankings: rankings2 });
   update();
@@ -20309,22 +20279,6 @@ function hideHistoryTip(delay = 0) {
 var svgCards = /* @__PURE__ */ new Map();
 var svgCompareIds = /* @__PURE__ */ new Set();
 var SVG_COMPARE_LIMIT = 2;
-function renderProviderIcon(providerIcon, provider) {
-  if (providerIcon.dataset.provider !== provider.provider) {
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("aria-hidden", "true");
-    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-    use.setAttribute("href", `#${provider.id}`);
-    svg.append(use);
-    providerIcon.replaceChildren(svg);
-    providerIcon.dataset.provider = provider.provider;
-    providerIcon.setAttribute("role", "img");
-  }
-  if (providerIcon.title !== provider.label) {
-    providerIcon.setAttribute("aria-label", provider.label);
-    providerIcon.title = provider.label;
-  }
-}
 function createSvgCard(result) {
   const card = node("article", "svg-result-card");
   const heading = node("header", "svg-result-heading");
@@ -20367,15 +20321,14 @@ function svgEmptyStatus(result, issue = modelIssue(result.error)) {
   if (result.pending) return "\u5C1A\u672A\u8FD0\u884C";
   return issue?.label || (result.error || result.notice ? "\u7ED8\u56FE\u672A\u5B8C\u6210" : "\u672A\u8FD4\u56DE SVG");
 }
-function updateSvgCard(result, provider) {
+function updateSvgCard(result, info) {
   const card = svgCards.get(result.id);
   if (!card) return;
   card.name.textContent = result.name;
   card.name.title = result.name;
-  const info = targetInfo(configs.find((c) => c.id === result.id) || result, platform, result.model);
-  renderTargetSource(card.modelId, info, info.subtitle, info.title, platform, node, icon);
+  renderTargetSource(card.modelId, info);
   card.selectForCompare.setAttribute("aria-label", `\u9009\u62E9 ${result.name}\uFF08${result.model}\uFF09\u7684\u7ED8\u56FE\u8FDB\u884C\u5BF9\u6BD4`);
-  renderProviderIcon(card.providerIcon, modelFamilyIconFor(result.model) || provider);
+  renderProviderMark(card.providerIcon, info, platform, node, icon);
   card.canCompare = !result.loading && !result.pending;
   const issue = modelIssue(result.error);
   renderSvgImage(card.preview, result.text, {
@@ -20428,7 +20381,12 @@ function openSvgCompare() {
   ui.svgComparePanels.replaceChildren(...pair.map((result) => {
     const panel = node("section", "svg-compare-panel");
     const model = node("div", "svg-result-model");
-    model.append(node("strong", "", result.name), node("span", "mono", result.model));
+    const info = targetInfo(configs.find((c) => c.id === result.id) || result, platform, result.model);
+    const mark = node("span", "provider-icon");
+    const subtitle = node("span");
+    renderProviderMark(mark, info, platform, node, icon);
+    renderTargetSource(subtitle, info);
+    model.append(mark, node("strong", "", result.name), subtitle);
     const preview = node("div", "svg-detail-preview");
     renderSvgImage(preview, result.text, { label: `${result.name} \u7ED8\u5236\u7684\u9E48\u9E55\u9A91\u81EA\u884C\u8F66` });
     panel.append(model, preview);
@@ -20506,10 +20464,9 @@ function updateTestRow(result) {
   const config = configs.find((c) => c.id === result.id) || result;
   const info = targetInfo(config, platform, result.model);
   elements.name.title = result.name;
-  renderTargetSource(elements.modelId, info, info.subtitle, info.title, platform, node, icon);
+  renderTargetSource(elements.modelId, info);
   elements.paused.hidden = !info.paused;
-  const provider = info.family || providerIconFor(result, config);
-  renderProviderIcon(elements.providerIcon, provider);
+  renderProviderMark(elements.providerIcon, info, platform, node, icon);
   const svgTest = BENCHMARK2 === SVG_BENCHMARK2;
   const answer = svgTest || BENCHMARK2.custom ? null : normalizeAnswer(result.text);
   if (result.text) {
@@ -20541,7 +20498,7 @@ function updateTestRow(result) {
   elements.detail.disabled = Boolean(result.pending);
   renderHistory(elements, result);
   updateResultFields(elements, result, usage, cacheFraction, formatCount, formatPercent);
-  updateSvgCard(result, provider);
+  updateSvgCard(result, info);
 }
 function visibleResults() {
   const byId = new Map(results.map((result) => [result.id, result]));
@@ -21519,7 +21476,7 @@ async function refreshModels() {
   }
   return removed.length;
 }
-var updateDetail = mountResultDetail({ ui, node, icon, platform, renderProviderIcon, formatCount, formatMoney, verdictBadge });
+var updateDetail = mountResultDetail({ ui, node, icon, platform, formatCount, formatMoney, verdictBadge });
 var { openDrawing, updateDrawing, rememberDeselection, settings } = mount({
   ui,
   icon,
@@ -21530,7 +21487,6 @@ var { openDrawing, updateDrawing, rememberDeselection, settings } = mount({
   showToast,
   refresh: refreshModels,
   openDialog,
-  renderProviderIcon,
   copyText,
   toggleSelection,
   rowForModel,

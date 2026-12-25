@@ -1,5 +1,5 @@
 import { fingerprintView } from "./fingerprint-view.js";
-import { providerMark, renderTargetSource } from "./result-view.js";
+import { providerMark, renderProviderMark } from "./result-view.js";
 import { mountDivider } from "./sidebar-width.js";
 import { mountTimeline } from "./timeline-view.js";
 import { mountDrawingView } from "./drawing-view.js";
@@ -224,7 +224,7 @@ function mountSelectionUndo({ sidebar, ui, node, icon, selectedIds, toggleSelect
 }
 
 // This module consumes the same DOM and actions as the web workbench.
-export function mount({ ui, icon, node, platform, rankings, configs, showToast, refresh, busy, selectedIds, activeAudit, editor, openDialog, renderProviderIcon, copyText, toggleSelection, rowForModel }) {
+export function mount({ ui, icon, node, platform, rankings, configs, showToast, refresh, busy, selectedIds, activeAudit, editor, openDialog, copyText, toggleSelection, rowForModel }) {
   const find = selector => document.querySelector(selector);
   const top = find(".plugin-bar");
   const sidebar = find(".sidebar");
@@ -236,13 +236,16 @@ export function mount({ ui, icon, node, platform, rankings, configs, showToast, 
   const actions = find(".plugin-actions");
   actions.append(find(".launch-bar"), ui.startTest, ui.auditStart);
   const reload = document.getElementById("refresh");
-  const fingerprint = fingerprintView({ui, icon, node, platform, configs, selectedIds, showToast, update, renderProviderIcon});
+  const fingerprint = fingerprintView({ui, icon, node, platform, configs, selectedIds, showToast, update});
   const modes = [...modeSwitch.querySelectorAll('input[name="mode"]')];
   const indicator = node("span", "mode-indicator");
   indicator.setAttribute("aria-hidden","true");
   modeSwitch.append(indicator);
   const auditLabel = node("strong","audit-target");
-  find(".audit-config").replaceWith(auditLabel);
+  const auditMark = node("span", "provider-icon");
+  const auditIdentity = node("div", "audit-target-info");
+  auditIdentity.append(auditMark, auditLabel);
+  find(".audit-config").replaceWith(auditIdentity);
   reload.append(icon("rotate-ccw"));
   let refreshing = false;
   reload.addEventListener("click", async () => {
@@ -347,8 +350,11 @@ export function mount({ ui, icon, node, platform, rankings, configs, showToast, 
     ui.batchSettings.hidden = audit;
     if (audit) {
       const target = activeAudit() || configs().find(c => c.id === ui.auditConfig.value);
-      if (target) renderTargetSource(auditLabel,platform.directory.get(target.model),platform.targetLabel(target),target.model,platform,node,icon);
-      else if (auditLabel.textContent !== "请选择体检目标") auditLabel.textContent = "请选择体检目标";
+      auditMark.hidden = !target;
+      if (target) renderProviderMark(auditMark, platform.directory.get(target.model), platform, node, icon);
+      auditLabel.title = target?.model || "";
+      const label = target ? platform.targetLabel(target) : "请选择体检目标";
+      if (auditLabel.textContent !== label) auditLabel.textContent = label;
     }
     for (const row of ui.modelsList.querySelectorAll(".model-choice")) {
       const input = row.querySelector("input");
@@ -378,7 +384,7 @@ export function mount({ ui, icon, node, platform, rankings, configs, showToast, 
   ui.batchSettings.replaceChildren(icon("settings-2"));
   ui.batchSettings.title = "批量设置";
   ui.batchSettings.setAttribute("aria-label", "批量设置");
-  const settings = mountSettings({ui, node, icon, platform, openDialog, renderProviderIcon, copyText});
+  const settings = mountSettings({ui, node, icon, platform, openDialog, copyText});
   ui.modelsList.addEventListener("change",event => {
     if (!ui.modeAudit.checked || !event.target.matches('input[type="radio"]')) return;
     event.stopPropagation();
@@ -409,7 +415,7 @@ export function mount({ ui, icon, node, platform, rankings, configs, showToast, 
   ui.noResults.querySelector("h3").textContent = "选择要对比的模型";
   ui.noResults.querySelector("p").textContent = "最多同时测试 8 个模型，在这里查看答案、耗时和用量。";
   ui.emptyAddModel.remove();
-  const {drawingPreview,openDrawing,updateDrawing} = mountDrawingView({ui,node,icon,openDialog,platform,renderProviderIcon,copyText});
+  const {drawingPreview,openDrawing,updateDrawing} = mountDrawingView({ui,node,icon,openDialog,platform,copyText});
   workspace.append(rankings.panel);
   mountTimeline(workspace, { platform, node, icon, drawingPreview, rankings });
   update();
