@@ -4976,12 +4976,15 @@ function rankingEntries(run) {
     }))
   };
 }
+function targetKey(item) {
+  return JSON.stringify([item.model, item.account]);
+}
 function buildRanking(kind, runs) {
   const current = /* @__PURE__ */ new Map();
   for (const run of runs) {
     if (run.prompt !== runs[0].prompt) break;
     for (const item of run.targets) {
-      const key = JSON.stringify([item.model, item.account]);
+      const key = targetKey(item);
       if (!current.has(key)) current.set(key, item);
     }
     if (!run.retry) break;
@@ -5004,15 +5007,18 @@ function summarizeRanking(entries, historical) {
   const groups = /* @__PURE__ */ new Map();
   for (const entry of entries) {
     if (historical && !Number.isFinite(entry.score)) continue;
-    if (!groups.has(entry.model)) groups.set(entry.model, []);
-    groups.get(entry.model).push(entry);
+    const key = targetKey(entry);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(entry);
   }
   const rows = [];
-  for (const [model, items2] of groups) {
+  for (const items2 of groups.values()) {
+    const { model, account } = items2[0];
     const rated = items2.filter((item) => Number.isFinite(item.score));
     const score2 = average(rated, "score");
     rows.push({
       model,
+      account,
       count: rated.length,
       total: items2.length,
       score: score2 == null ? null : Math.round(score2 * 10) / 10,

@@ -327,6 +327,7 @@ test("real local detector scores 3 samples, partial runs omit probability, inter
   assert.equal(saved.targets[0].samples.length,3);
   assert.equal(saved.targets[0].usage.totalTokens,600);
   const ranking = await (await call("api/ranking?kind=fingerprint")).json();
+  assert.equal(ranking.current[0].account,ref);
   assert.equal(ranking.current[0].score,0);
   assert.equal(ranking.history[0].count,3);
   assert.equal(ranking.history[0].tokens,1050);
@@ -604,7 +605,12 @@ test("drawing ratings persist per image and account, reruns replace only their c
   const id = await draw(configs);
   const empty = await board();
   assert.equal(empty.current[0].score,null);
-  assert.equal(empty.current[0].total,2);
+  assert.deepEqual(empty.current.map(r=>[r.account,r.total,r.score]),configs.map(c=>[c.id,1,null]));
+  const oneRated = await rate(id,1,5);
+  assert.equal(oneRated.status,200);
+  assert.deepEqual((await board()).current.map(r=>[r.account,r.score,r.count]),[
+    [configs[1].id,5,1],[configs[0].id,null,0],
+  ]);
   assert.equal(empty.history.length,0);
   assert.doesNotMatch(JSON.stringify(empty),/test\+|paint|<svg|circle|reasoning|apiKey|pin"/);
   for (const invalid of [-1,6,3.5,"1",null]) assert.equal((await rate(id,0,invalid)).status,400);
@@ -612,7 +618,7 @@ test("drawing ratings persist per image and account, reruns replace only their c
   assert.equal((await rate("../state",0,4)).status,400);
   const responses = await Promise.all([rate(id,0,5),rate(id,1,1)]);
   assert.deepEqual(responses.map(res=>res.status),[200,200]);
-  assert.equal((await board()).current[0].score,3);
+  assert.deepEqual((await board()).current.map(r=>[r.account,r.score]),[[configs[0].id,5],[configs[1].id,1]]);
   assert.equal((await rate(id,1,3)).status,200);
   const reopened = createTimeline(dir,async()=>assert.fail("existing timeline"));
   const saved = await reopened.detail(id);
@@ -620,20 +626,19 @@ test("drawing ratings persist per image and account, reruns replace only their c
   assert.ok(saved.targets.every(t=>t.text===svg));
   assert.equal((await stat(join(dir,"timeline",id+".json"))).mode & 0o777,0o600);
   const restored = await reopened.ranking("pelican");
-  assert.equal(restored.history[0].score,4);
-  assert.equal(restored.history[0].count,2);
+  assert.deepEqual(restored.history.map(r=>[r.account,r.score,r.count]),[
+    [configs[0].id,5,1],[configs[1].id,3,1],
+  ]);
   const retry = await draw([configs[0]],true);
   assert.notEqual(id,retry);
-  assert.equal((await board()).current[0].score,3);
+  assert.deepEqual((await board()).current.map(r=>[r.account,r.score]),[[configs[1].id,3],[configs[0].id,null]]);
   assert.equal((await rate(retry,0,1)).status,200);
   const updated = await board();
-  assert.equal(updated.current[0].score,2);
-  assert.equal(updated.current[0].total,2);
-  assert.equal(updated.history[0].score,3);
-  assert.equal(updated.history[0].count,3);
+  assert.deepEqual(updated.current.map(r=>[r.account,r.score,r.total]),[[configs[1].id,3,1],[configs[0].id,1,1]]);
+  assert.deepEqual(updated.history.map(r=>[r.account,r.score,r.count]),[[configs[0].id,3,2],[configs[1].id,3,1]]);
   assert.equal((await rate(id,1,0)).status,200);
   assert.equal((await board()).current[0].score,1);
-  assert.equal((await board()).history[0].count,2);
+  assert.deepEqual((await board()).history.map(r=>[r.account,r.count]),[[configs[0].id,2]]);
   await draw([configs[1]]);
   assert.equal((await board()).current[0].total,1);
   assert.equal((await board()).current[0].score,null);
@@ -676,10 +681,10 @@ test("leaderboards use absolute scales, distinct providers, missing evidence and
   ]});
   const board = buildRanking("candy",[candy]);
   assert.deepEqual(board.current.map(r=>[r.model,r.score]),[
-    ["delta/demo",88.9],["beta/demo",85],[model,50],["gamma/demo",0],["other/model",null],
+    ["delta/demo",88.9],[model,85],["beta/demo",85],[model,15],["gamma/demo",0],["other/model",null],
   ]);
-  assert.equal(board.history.length,4);
-  assert.equal(board.current[2].quality,50);
+  assert.equal(board.history.length,5);
+  assert.deepEqual(board.current.filter(r=>r.model===model).map(r=>[r.account,r.quality]),[["one",100],["two",0]]);
   const audit = rankingEntries({kind:"audit",targets:[{model,summary:{overallScore:80},checks:[
     {id:"latency",evidence:"15 ms 首字节 · 5000 ms 完成"},{id:"usage",evidence:"400 输入 · 100 输出 · 5 推理"},
   ]}]});
@@ -768,9 +773,8 @@ test("same paper across protocols and accounts, local grading, refresh, replay a
   assert.equal(saved.targets.length,3);
   assert.doesNotMatch(JSON.stringify(saved),/via-host|apiKey|baseUrl|"pin":|test\+/);
   const board = await history.ranking("intelligence");
-  assert.equal(board.current[0].score,100);
-  assert.equal(board.history[0].score,50);
-  assert.equal(board.history[0].count,6);
+  assert.deepEqual(board.current.map(row=>[row.account,row.score]),[[undefined,100],[a.ref,100],[b.ref,100]]);
+  assert.deepEqual(board.history.map(row=>[row.account,row.score,row.count]),[[undefined,50,2],[a.ref,50,2],[b.ref,50,2]]);
   const {call:failed} = await fixture(()=>Response.json({error:{message:"via-host"}},{status:401}));
   const errors = await events(await failed("api/intelligence",{size:6,configs:[config]}));
   assert.equal(errors.filter(e=>e.response?.error).length,6);

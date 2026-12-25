@@ -17299,12 +17299,21 @@ function renderTargetSource(element, info) {
   element.title = info.title;
   element.textContent = info.subtitle;
 }
+function accountLabel(id, model, platform2) {
+  const info = platform2.directory.get(model);
+  if (!id?.startsWith("acct-")) return info?.routing ? "" : "\u81EA\u52A8\u5206\u914D";
+  const label = platform2.accounts.get(id)?.label;
+  const suffix = "#" + id.slice(-6).toUpperCase();
+  if (!label) return "\u6307\u5B9A\u8D26\u53F7 " + suffix;
+  const duplicate = info?.accounts?.some((other) => other.ref && other.ref !== id && other.label === label);
+  return duplicate ? suffix + " \xB7 " + label : label;
+}
 function targetInfo(config, platform2, returnedModel = config.model) {
   const info = platform2.directory.get(config.model);
   const account = platform2.accounts.get(config.id);
   const model = config.model.slice(config.model.indexOf("/") + 1);
   const source = info?.source || info?.provider || config.model.includes("/") && config.model.split("/")[0] || "Magpie";
-  const route = account?.label || (config.id.startsWith("acct-") ? "\u6307\u5B9A\u8D26\u53F7" : info?.routing ? "" : "\u81EA\u52A8\u5206\u914D");
+  const route = accountLabel(config.id, config.model, platform2);
   const routeLabel = [source, route].filter(Boolean).join(" \xB7 ");
   const subtitle = config.name === model ? routeLabel : routeLabel + " \xB7 " + model;
   const title = [config.model, returnedModel !== config.model && "\u8FD4\u56DE\u6A21\u578B " + returnedModel, subtitle].filter(Boolean).join("\n");
@@ -17582,7 +17591,7 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
     const title = node2("div", "fp-heading");
     const retry = node2("button", "subtle-button fp-retry");
     retry.append(icon2("rotate-ccw"), node2("span", "", "\u91CD\u65B0\u68C0\u6D4B"));
-    retry.title = "\u91CD\u65B0\u68C0\u6D4B " + config.name;
+    retry.title = "\u91CD\u65B0\u68C0\u6D4B " + targetLabel;
     retry.setAttribute("aria-label", retry.title);
     retry.addEventListener("click", () => {
       const next = configs2().find((c) => c.id === config.id);
@@ -18038,7 +18047,7 @@ function intelligenceView({ ui: ui2, node: node2, svgNode: svgNode2, icon: icon2
     const { chart, draw } = radar(svgNode2);
     const legend = node2("div", "iq-legend");
     const columns = node2("div", "iq-columns");
-    for (const label of [shared ? "\u4F9B\u5E94\u5546" : "\u6A21\u578B / \u6765\u6E90", "\u7B54\u9898\u8FDB\u5EA6", "\u7B54\u5BF9", "\u7B54\u9519", "\u6BCF\u9898\u8017\u65F6", "Token", "\u5F97\u5206"]) {
+    for (const label of [shared ? "\u4F9B\u5E94\u5546 / \u8D26\u53F7" : "\u6A21\u578B / \u6765\u6E90", "\u7B54\u9898\u8FDB\u5EA6", "\u7B54\u5BF9", "\u7B54\u9519", "\u6BCF\u9898\u8017\u65F6", "Token", "\u5F97\u5206"]) {
       columns.append(node2("span", "", label));
     }
     legend.append(columns);
@@ -18073,7 +18082,7 @@ function intelligenceView({ ui: ui2, node: node2, svgNode: svgNode2, icon: icon2
       const entry = node2("button", "iq-entry");
       entry.setAttribute("aria-pressed", "true");
       const identity = node2("span", "iq-identity");
-      const route = id.startsWith("acct-") ? info.route : "";
+      const route = info.route;
       const secondary = shared ? route : [info.source, route].filter(Boolean).join(" \xB7 ");
       identity.append(node2("strong", "", shared ? info.source : config.name));
       if (secondary) identity.append(node2("small", "", secondary));
@@ -18105,7 +18114,7 @@ function intelligenceView({ ui: ui2, node: node2, svgNode: svgNode2, icon: icon2
       return {
         entry,
         name,
-        shortName: shared ? info.source : config.name,
+        shortName: shared ? info.routeLabel : name,
         grade,
         correct,
         wrong,
@@ -18128,6 +18137,7 @@ function intelligenceView({ ui: ui2, node: node2, svgNode: svgNode2, icon: icon2
       reset.hidden = shown.length === ready.length;
       const compared = focus ? [focus] : shown;
       summaryTitle.textContent = focus ? focus.shortName : shown.length ? "\u5E73\u5747\u6B63\u786E\u7387 \xB7 " + shown.length + " \u4E2A\u76EE\u6807" : ready.length ? "\u5DF2\u9690\u85CF\u5168\u90E8\u66F2\u7EBF" : "\u7B49\u5F85\u5B8C\u6574\u7B54\u5377";
+      summaryTitle.title = focus?.name || "";
       summary.style.setProperty("--bar", focus?.color || "var(--link)");
       bars.forEach(({ fill, count: count3 }, i2) => {
         const correct = compared.reduce((sum, row) => sum + row.metrics.axes[i2].correct, 0);
@@ -18616,7 +18626,7 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
   panel.append(title, list, message, more);
   workspace.append(panel);
   function identity(item) {
-    const account = item.account && (platform2.accounts.get(item.account)?.label || "\u6307\u5B9A\u8D26\u53F7");
+    const account = accountLabel(item.account, item.model, platform2);
     return join([item.model, account, item.paused && "\u5DF2\u505C\u7528"]);
   }
   function disclosure(label, ...children) {
@@ -19359,7 +19369,7 @@ function formatModelRow(row, config, effort, platform2, node2, icon2) {
   const account = platform2.accounts.get(config.id);
   const model = config.name || config.model.slice(config.model.indexOf("/") + 1);
   const source = info?.source || info?.provider || "Magpie";
-  const route = account?.label || (info?.routing ? "" : "\u81EA\u52A8\u5206\u914D");
+  const route = accountLabel(config.id, config.model, platform2);
   const state = account ? account.enabled ? "\u5DF2\u542F\u7528" : "\u5DF2\u505C\u7528" : "";
   const thinking = config.reasoningEffort !== "default" && effort ? effort : "";
   const title = node2("span", "selected-title");
@@ -19586,6 +19596,7 @@ function mount({ ui: ui2, icon: icon2, node: node2, svgNode: svgNode2, platform:
     update();
     try {
       const removed = await refresh();
+      platform2.refreshRankings();
       showToast2(removed ? "\u5DF2\u66F4\u65B0\uFF0C" + removed + " \u4E2A\u5DF2\u9009\u76EE\u6807\u4E0D\u518D\u53EF\u7528" : "\u6A21\u578B\u5217\u8868\u5DF2\u66F4\u65B0");
     } catch (error) {
       showToast2("\u5237\u65B0\u5931\u8D25 \xB7 " + error.message);
@@ -19728,8 +19739,8 @@ var qualityRules = {
 };
 var count2 = (n) => Math.round(n).toLocaleString("zh-CN");
 function scoreRule(kind, benchmark) {
-  if (kind === "intelligence") return "\u6BCF\u9898\u7B49\u6743\uFF0C\u6B63\u786E\u7387\u6298\u7B97\u4E3A\u767E\u5206\u5236\u3002\u4EC5\u5B8C\u6574\u4F5C\u7B54\u7684\u76EE\u6807\u53C2\u4E0E\u6392\u540D\uFF0C\u8017\u65F6\u548C Token \u5355\u5217\u3002\u540C\u4E00\u4F9B\u5E94\u5546\u7684\u540C\u6B3E\u6A21\u578B\u5408\u5E76\u8D26\u53F7\uFF0C\u5386\u53F2\u603B\u699C\u5BF9\u5404\u6863\u8BD5\u5377\u7684\u5F97\u5206\u53D6\u5E73\u5747\u3002";
-  const grouping = "\u540C\u4E00\u4F9B\u5E94\u5546\u7684\u540C\u6B3E\u6A21\u578B\u5408\u5E76\u8D26\u53F7\uFF0C\u6309\u5747\u5206\u6392\u540D\u3002\u5355\u9879\u91CD\u6D4B\u53EA\u66FF\u6362\u672C\u6B21\u5BF9\u5E94\u7ED3\u679C\uFF0C\u5386\u53F2\u603B\u699C\u4FDD\u7559\u6BCF\u6B21\u5F97\u5206\u3002";
+  if (kind === "intelligence") return "\u6BCF\u9898\u7B49\u6743\uFF0C\u6B63\u786E\u7387\u6298\u7B97\u4E3A\u767E\u5206\u5236\u3002\u4EC5\u5B8C\u6574\u4F5C\u7B54\u7684\u76EE\u6807\u53C2\u4E0E\u6392\u540D\uFF0C\u8017\u65F6\u548C Token \u5355\u5217\u3002\u6309\u6A21\u578B\u3001\u4F9B\u5E94\u5546\u548C\u8D26\u53F7\u5206\u522B\u6392\u540D\uFF0C\u81EA\u52A8\u5206\u914D\u5355\u5217\u3002\u5386\u53F2\u603B\u699C\u5BF9\u5404\u6863\u8BD5\u5377\u7684\u5F97\u5206\u53D6\u5E73\u5747\u3002";
+  const grouping = "\u6309\u6A21\u578B\u3001\u4F9B\u5E94\u5546\u548C\u8D26\u53F7\u5206\u522B\u6392\u540D\uFF0C\u81EA\u52A8\u5206\u914D\u5355\u5217\u3002\u5355\u9879\u91CD\u6D4B\u53EA\u66FF\u6362\u672C\u6B21\u5BF9\u5E94\u7ED3\u679C\uFF0C\u5386\u53F2\u603B\u699C\u4FDD\u7559\u6BCF\u6B21\u5F97\u5206\u3002";
   if (kind === "pelican") return "\u6BCF\u5F20\u56FE\u53EF\u8BC4 1 \u81F3 5 \u661F\uFF0C\u518D\u70B9\u4E00\u6B21\u5F53\u524D\u661F\u7EA7\u5373\u53EF\u6E05\u9664\u3002\u672A\u8BC4\u5206\u7684\u56FE\u7247\u4E0D\u53C2\u4E0E\u5747\u5206\u3002" + grouping;
   return qualityRules[kind] + "\u8017\u65F6\u5360 20 \u5206\uFF0CToken \u7528\u91CF\u5360 10 \u5206\u3002\u4E24\u9879\u5747\u6309\u6743\u91CD \xD7 \u57FA\u51C6 \xF7\uFF08\u57FA\u51C6 + \u5B9E\u6D4B\u503C\uFF09\u8BA1\u5206\uFF0C\u57FA\u51C6\u5206\u522B\u4E3A " + benchmark.ms / 1e3 + " \u79D2\u548C " + count2(benchmark.tokens) + " Tokens\u3002\u7F3A\u5931\u9879\u4E0D\u8BA1\u6743\u91CD\uFF0C\u6309\u5269\u4F59\u9879\u6298\u7B97\u4E3A\u767E\u5206\u5236\u3002" + grouping;
 }
@@ -19777,7 +19788,7 @@ function createRankings({ platform: platform2, node: node2, icon: icon2, showToa
     const rows = historical ? data.history : data.current;
     const table = node2("table", "rank-table");
     table.setAttribute("aria-label", historical ? "\u5386\u53F2\u603B\u699C" : "\u672C\u6B21\u53C2\u4E0E");
-    const columns = ["\u6392\u540D", "\u6A21\u578B", "\u4F9B\u5E94\u5546", art ? "\u5DF2\u8BC4" : "\u8BA1\u5206", art ? "\u5E73\u5747\u661F\u7EA7" : kind === "intelligence" ? "\u667A\u529B\u5F97\u5206" : "\u7EFC\u5408\u5206"];
+    const columns = ["\u6392\u540D", "\u6A21\u578B", "\u4F9B\u5E94\u5546 / \u8D26\u53F7", art ? "\u5DF2\u8BC4" : "\u8BA1\u5206", art ? "\u5E73\u5747\u661F\u7EA7" : kind === "intelligence" ? "\u667A\u529B\u5F97\u5206" : "\u7EFC\u5408\u5206"];
     const labels2 = table.createTHead().insertRow();
     for (const column of columns) {
       const th = node2("th", "", column);
@@ -19798,8 +19809,12 @@ function createRankings({ platform: platform2, node: node2, icon: icon2, showToa
       model.title = row.model;
       const source = info2?.source || (slash > 0 ? row.model.slice(0, slash) : "Magpie");
       const provider = node2("div", "rank-provider");
-      provider.title = source;
-      provider.append(providerMark(info2, platform2, node2, icon2), node2("span", "", source));
+      const account = accountLabel(row.account, row.model, platform2);
+      const identity = node2("span", "rank-identity");
+      identity.append(node2("span", "rank-source", source));
+      if (account) identity.append(node2("small", "rank-account", account));
+      provider.title = [source, account].filter(Boolean).join(" \xB7 ");
+      provider.append(providerMark(info2, platform2, node2, icon2), identity);
       tr.insertCell().append(model);
       tr.insertCell().append(provider);
       const times = tr.insertCell();
@@ -20551,9 +20566,13 @@ function updateSvgCard(result, info) {
   const card = svgCards.get(result.id);
   if (!card) return;
   card.name.textContent = result.name;
-  card.name.title = result.name;
+  const label = result.name + " \xB7 " + info.routeLabel;
+  card.name.title = label;
   renderTargetSource(card.modelId, info);
-  card.selectForCompare.setAttribute("aria-label", `\u9009\u62E9 ${result.name}\uFF08${result.model}\uFF09\u7684\u7ED8\u56FE\u8FDB\u884C\u5BF9\u6BD4`);
+  card.openDetail.setAttribute("aria-label", "\u67E5\u770B " + label + " \u7ED8\u56FE\u8BE6\u60C5");
+  card.selectForCompare.setAttribute("aria-label", "\u9009\u62E9 " + label + " \u7684\u7ED8\u56FE\u8FDB\u884C\u5BF9\u6BD4");
+  card.retry.title = "\u91CD\u65B0\u7ED8\u5236 " + label;
+  card.retry.setAttribute("aria-label", card.retry.title);
   renderProviderMark(card.providerIcon, info, platform, node, icon);
   card.canCompare = !result.loading && !result.pending;
   const issue = modelIssue(result.error);
@@ -20717,7 +20736,13 @@ function updateTestRow(result) {
   elements.name.textContent = result.name;
   const config = configs.find((c) => c.id === result.id) || result;
   const info = targetInfo(config, platform, result.model);
-  elements.name.title = result.name;
+  const label = result.name + " \xB7 " + info.routeLabel;
+  elements.name.title = label;
+  elements.row.setAttribute("aria-label", label + " \u7684\u6D4B\u8BD5\u7ED3\u679C");
+  elements.detail.title = "\u67E5\u770B " + label + " \u7684\u5B8C\u6574\u56DE\u7B54";
+  elements.detail.setAttribute("aria-label", elements.detail.title);
+  elements.retry.title = "\u91CD\u65B0\u6D4B\u8BD5 " + label;
+  elements.retry.setAttribute("aria-label", elements.retry.title);
   renderTargetSource(elements.modelId, info);
   elements.paused.hidden = !info.paused;
   renderProviderMark(elements.providerIcon, info, platform, node, icon);

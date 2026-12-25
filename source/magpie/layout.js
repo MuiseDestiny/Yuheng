@@ -1,5 +1,5 @@
 import { fingerprintView } from "./fingerprint-view.js";
-import { providerMark } from "./result-view.js";
+import { providerMark, accountLabel } from "./result-view.js";
 import { intelligenceView } from "./intelligence-view.js";
 import { mountDivider } from "./sidebar-width.js";
 import { mountTimeline } from "./timeline-view.js";
@@ -16,7 +16,7 @@ export function formatModelRow(row, config, effort, platform, node, icon) {
   const account = platform.accounts.get(config.id);
   const model = config.name || config.model.slice(config.model.indexOf("/") + 1);
   const source = info?.source || info?.provider || "Magpie";
-  const route = account?.label || (info?.routing ? "" : "自动分配");
+  const route = accountLabel(config.id,config.model,platform);
   const state = account ? (account.enabled ? "已启用" : "已停用") : "";
   const thinking = config.reasoningEffort !== "default" && effort ? effort : "";
   const title = node("span", "selected-title");
@@ -251,6 +251,7 @@ export function mount({ ui, icon, node, svgNode, platform, rankings, configs, sh
     update();
     try {
       const removed = await refresh();
+      platform.refreshRankings();
       showToast(removed ? "已更新，" + removed + " 个已选目标不再可用" : "模型列表已更新");
     } catch (error) { showToast("刷新失败 · " + error.message); }
     finally {

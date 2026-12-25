@@ -96,6 +96,11 @@ export function rankingEntries(run) {
   };
 }
 
+// Model IDs include the provider. A missing account denotes automatic allocation.
+function targetKey(item) {
+  return JSON.stringify([item.model,item.account]);
+}
+
 // Records arrive newest first. A single-card rerun supersedes only that
 // route in the last batch. A new batch (even of one) resets the comparison.
 export function buildRanking(kind, runs) {
@@ -103,7 +108,7 @@ export function buildRanking(kind, runs) {
   for (const run of runs) {
     if (run.prompt !== runs[0].prompt) break;
     for (const item of run.targets) {
-      const key = JSON.stringify([item.model,item.account]);
+      const key = targetKey(item);
       if (!current.has(key)) current.set(key,item);
     }
     if (!run.retry) break;
@@ -127,17 +132,17 @@ export function summarizeRanking(entries, historical) {
   const groups = new Map();
   for (const entry of entries) {
     if (historical && !Number.isFinite(entry.score)) continue;
-    // The catalog model ID includes the provider, even when the returned
-    // model or a user-defined display name differs from the request.
-    if (!groups.has(entry.model)) groups.set(entry.model,[]);
-    groups.get(entry.model).push(entry);
+    const key = targetKey(entry);
+    if (!groups.has(key)) groups.set(key,[]);
+    groups.get(key).push(entry);
   }
   const rows = [];
-  for (const [model,items] of groups) {
+  for (const items of groups.values()) {
+    const {model,account} = items[0];
     const rated = items.filter(item=>Number.isFinite(item.score));
     const score = average(rated,"score");
     rows.push({
-      model, count:rated.length, total:items.length,
+      model, account, count:rated.length, total:items.length,
       score:score == null ? null : Math.round(score * 10) / 10,
       quality:average(rated,"quality"), ms:average(rated,"ms"), tokens:average(rated,"tokens"),
       label:items.find(item=>item.label === "待评分")?.label || items[0].label,

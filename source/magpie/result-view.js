@@ -47,6 +47,17 @@ export function renderTargetSource(element, info) {
   element.textContent = info.subtitle;
 }
 
+// History stores only opaque references. Resolve masked labels from the current catalog.
+export function accountLabel(id, model, platform) {
+  const info = platform.directory.get(model);
+  if (!id?.startsWith("acct-")) return info?.routing ? "" : "自动分配";
+  const label = platform.accounts.get(id)?.label;
+  const suffix = "#" + id.slice(-6).toUpperCase();
+  if (!label) return "指定账号 " + suffix;
+  const duplicate = info?.accounts?.some(other=>other.ref && other.ref !== id && other.label === label);
+  return duplicate ? suffix + " · " + label : label;
+}
+
 // The selected route is stable even when a gateway returns another model ID.
 // Preserve both IDs in the tooltip while leaving room for the masked account.
 export function targetInfo(config, platform, returnedModel = config.model) {
@@ -54,7 +65,7 @@ export function targetInfo(config, platform, returnedModel = config.model) {
   const account = platform.accounts.get(config.id);
   const model = config.model.slice(config.model.indexOf("/") + 1);
   const source = info?.source || info?.provider || (config.model.includes("/") && config.model.split("/")[0]) || "Magpie";
-  const route = account?.label || (config.id.startsWith("acct-") ? "指定账号" : info?.routing ? "" : "自动分配");
+  const route = accountLabel(config.id,config.model,platform);
   const routeLabel = [source,route].filter(Boolean).join(" · ");
   const subtitle = config.name === model ? routeLabel : routeLabel + " · " + model;
   const title = [config.model,returnedModel !== config.model && "返回模型 " + returnedModel,subtitle].filter(Boolean).join("\n");

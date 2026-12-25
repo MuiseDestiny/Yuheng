@@ -99,7 +99,7 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
     const title = node("div","fp-heading");
     const retry = node("button","subtle-button fp-retry");
     retry.append(icon("rotate-ccw"),node("span","","重新检测"));
-    retry.title = "重新检测 " + config.name;
+    retry.title = "重新检测 " + targetLabel;
     retry.setAttribute("aria-label",retry.title);
     retry.addEventListener("click",() => {
       const next = configs().find(c => c.id === config.id);

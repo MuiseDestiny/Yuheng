@@ -181,7 +181,7 @@ export function intelligenceView({ui,node,svgNode,icon,platform,configs,selected
     const {chart,draw} = radar(svgNode);
     const legend = node("div","iq-legend");
     const columns = node("div","iq-columns");
-    for (const label of [shared ? "供应商" : "模型 / 来源","答题进度","答对","答错","每题耗时","Token","得分"]) {
+    for (const label of [shared ? "供应商 / 账号" : "模型 / 来源","答题进度","答对","答错","每题耗时","Token","得分"]) {
       columns.append(node("span","",label));
     }
     legend.append(columns);
@@ -216,7 +216,7 @@ export function intelligenceView({ui,node,svgNode,icon,platform,configs,selected
       const entry = node("button","iq-entry");
       entry.setAttribute("aria-pressed","true");
       const identity = node("span","iq-identity");
-      const route = id.startsWith("acct-") ? info.route : "";
+      const route = info.route;
       const secondary = shared ? route : [info.source,route].filter(Boolean).join(" · ");
       identity.append(node("strong","",shared ? info.source : config.name));
       if (secondary) identity.append(node("small","",secondary));
@@ -245,7 +245,7 @@ export function intelligenceView({ui,node,svgNode,icon,platform,configs,selected
         entry.setAttribute("aria-pressed",String(entry.getAttribute("aria-pressed") !== "true"));
         redraw();
       });
-      return {entry,name,shortName:shared ? info.source : config.name,grade,correct,wrong,time,tokens,
+      return {entry,name,shortName:shared ? info.routeLabel : name,grade,correct,wrong,time,tokens,
         completed,pending,passed,missed,failed,failure,answers:item.answers};
     });
     function redraw() {
@@ -256,6 +256,7 @@ export function intelligenceView({ui,node,svgNode,icon,platform,configs,selected
       reset.hidden = shown.length === ready.length;
       const compared = focus ? [focus] : shown;
       summaryTitle.textContent = focus ? focus.shortName : shown.length ? "平均正确率 · " + shown.length + " 个目标" : ready.length ? "已隐藏全部曲线" : "等待完整答卷";
+      summaryTitle.title = focus?.name || "";
       summary.style.setProperty("--bar",focus?.color || "var(--link)");
       bars.forEach(({fill,count},i)=>{
         const correct = compared.reduce((sum,row)=>sum+row.metrics.axes[i].correct,0);

@@ -1190,7 +1190,8 @@ try {
   });
   await leaderboard.getByText("3.0",{exact:true}).waitFor();
   assert.deepEqual(await scores.allTextContents(),["5.0","3.0"]);
-  assert.deepEqual(await leaderboard.locator(".rank-provider").allTextContents(),["alpha","beta"]);
+  assert.deepEqual(await leaderboard.locator(".rank-source").allTextContents(),["alpha","beta"]);
+  assert.deepEqual(await leaderboard.locator(".rank-account").allTextContents(),["自动分配","自动分配"]);
   await switchBoard("历史总榜");
   await leaderboard.locator('table[aria-label="历史总榜"]').waitFor();
   assert.deepEqual(await scores.allTextContents(),["5.0","3.0"]);
@@ -1984,6 +1985,10 @@ try {
   await iq.getByText(/本轮完成/).waitFor();
   const originalPrompts = new Set(intelligenceCalls.slice(0,12).map(c=>c.prompt));
   assert.equal(intelligenceCalls.length,30);
+  await leaderboard.locator(".rank-account").filter({hasText:"实验账号"}).waitFor();
+  assert.equal(await leaderboard.locator(".rank-source").getByText("alpha",{exact:true}).count(),2);
+  await iq.locator(".iq-entry").filter({hasText:"实验账号"}).hover();
+  assert.match(await iq.locator(".iq-dimensions strong").innerText(),/实验账号/);
   assert.ok(intelligenceCalls.every(call=>originalPrompts.has(call.prompt)));
   await screenshot("intelligence-replay");
   await iq.locator(".iq-levels label").nth(1).click();
@@ -2045,6 +2050,27 @@ try {
     await checkProviderLogo($("#svgResults .svg-result-heading:has(.target-source:has-text('alpha'))").first());
     await heading.scrollIntoViewIfNeeded();
     await screenshot("openai-"+theme);
+  }
+  const pinnedRows = $('.account-choice[data-provider="alpha"][data-model="gpt-demo"]');
+  const pinnedIds = await pinnedRows.evaluateAll(rows=>rows.map(row=>row.dataset.configId));
+  assert.equal(pinnedIds.length,2);
+  const drawings = await timeline.begin("pelican",pinnedIds.map(id=>({id,model:fixtures[0]})),{},new Map());
+  for (const id of pinnedIds) drawings.capture({type:"result",result:{id,text:"<svg></svg>"}});
+  await drawings.finish(false);
+  await timeline.rateDrawing({id:drawings.id,index:1,stars:5});
+  for (const [theme,width] of [["light",880],["dark",360]]) {
+    await page.setViewportSize({width,height:640});
+    await page.goto("http://localhost:3456/?theme="+theme);
+    await $("body.ready").waitFor();
+    await $("label[for=modePelican]").click();
+    await leaderboard.locator(".rank-account").nth(1).waitFor();
+    assert.deepEqual(await leaderboard.locator(".rank-account").allTextContents(),["实验账号","a•••st@example.org"]);
+    assert.deepEqual(await leaderboard.locator(".rank-value").allTextContents(),["5.0","待评分"]);
+    await leaderboard.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+    await screenshot("ranking-accounts-"+theme);
+    await switchBoard("历史总榜");
+    assert.equal(await leaderboard.locator(".rank-account").filter({hasText:"实验账号"}).count(),1);
+    assert.ok(await leaderboard.locator(".rank-account").filter({hasText:"自动分配"}).count()>0);
   }
   const iqRoutes = ["alpha","beta","gamma","delta","epsilon","openai"].map(id=>({id,model:id+"/gpt-demo"}));
   for (const route of iqRoutes) if (!fixtures.includes(route.model)) fixtures.push(route.model);

@@ -1,3 +1,4 @@
+import { accountLabel } from "./result-view.js";
 import { HISTORY_LABELS } from "../public/answer-history.js";
 import { AUDIT_STATUS_LABELS } from "../public/audit-view.js";
 import { formatDuration, formatFirstTokenDelay } from "../public/duration.js";
@@ -75,7 +76,7 @@ export function mountTimeline(workspace, { platform, node, icon, drawingPreview,
   workspace.append(panel);
 
   function identity(item) {
-    const account = item.account && (platform.accounts.get(item.account)?.label || "指定账号");
+    const account = accountLabel(item.account,item.model,platform);
     return join([item.model, account, item.paused && "已停用"]);
   }
   function disclosure(label, ...children) {

@@ -1,4 +1,4 @@
-import { providerMark } from "./result-view.js";
+import { providerMark, accountLabel } from "./result-view.js";
 import { animateDisclosure } from "./disclosure.js";
 import { keepWorkspacePosition } from "./workspace-scroll.js";
 import { formatFirstTokenDelay } from "../public/duration.js";
@@ -13,8 +13,8 @@ const qualityRules = {
 const count = n => Math.round(n).toLocaleString("zh-CN");
 
 function scoreRule(kind, benchmark) {
-  if (kind === "intelligence") return "每题等权，正确率折算为百分制。仅完整作答的目标参与排名，耗时和 Token 单列。同一供应商的同款模型合并账号，历史总榜对各档试卷的得分取平均。";
-  const grouping = "同一供应商的同款模型合并账号，按均分排名。单项重测只替换本次对应结果，历史总榜保留每次得分。";
+  if (kind === "intelligence") return "每题等权，正确率折算为百分制。仅完整作答的目标参与排名，耗时和 Token 单列。按模型、供应商和账号分别排名，自动分配单列。历史总榜对各档试卷的得分取平均。";
+  const grouping = "按模型、供应商和账号分别排名，自动分配单列。单项重测只替换本次对应结果，历史总榜保留每次得分。";
   if (kind === "pelican") return "每张图可评 1 至 5 星，再点一次当前星级即可清除。未评分的图片不参与均分。" + grouping;
   return qualityRules[kind] + "耗时占 20 分，Token 用量占 10 分。两项均按权重 × 基准 ÷（基准 + 实测值）计分，基准分别为 "
     + benchmark.ms / 1000 + " 秒和 " + count(benchmark.tokens) + " Tokens。缺失项不计权重，按剩余项折算为百分制。" + grouping;
@@ -66,7 +66,7 @@ export function createRankings({platform,node,icon,showToast}) {
     const rows = historical ? data.history : data.current;
     const table = node("table","rank-table");
     table.setAttribute("aria-label",historical ? "历史总榜" : "本次参与");
-    const columns = ["排名","模型","供应商",art ? "已评" : "计分",art ? "平均星级" : kind === "intelligence" ? "智力得分" : "综合分"];
+    const columns = ["排名","模型","供应商 / 账号",art ? "已评" : "计分",art ? "平均星级" : kind === "intelligence" ? "智力得分" : "综合分"];
     const labels = table.createTHead().insertRow();
     for (const column of columns) {
       const th = node("th","",column);
@@ -87,8 +87,12 @@ export function createRankings({platform,node,icon,showToast}) {
       model.title = row.model;
       const source = info?.source || (slash > 0 ? row.model.slice(0,slash) : "Magpie");
       const provider = node("div","rank-provider");
-      provider.title = source;
-      provider.append(providerMark(info,platform,node,icon),node("span","",source));
+      const account = accountLabel(row.account,row.model,platform);
+      const identity = node("span","rank-identity");
+      identity.append(node("span","rank-source",source));
+      if (account) identity.append(node("small","rank-account",account));
+      provider.title = [source,account].filter(Boolean).join(" · ");
+      provider.append(providerMark(info,platform,node,icon),identity);
       tr.insertCell().append(model);
       tr.insertCell().append(provider);
       const times = tr.insertCell();
