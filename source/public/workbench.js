@@ -818,6 +818,7 @@ function renderResults(retry) {
 // Keep the card mounted between the first text, the first complete SVG and the final result.
 function updateDrawingCount(status, text) {
   const label = "正在绘制 · 已接收 " + (text || "").length.toLocaleString("zh-CN") + " 字符";
+  status.classList.add("svg-preview-progress");
   if (status.textContent !== label) status.textContent = label;
 }
 

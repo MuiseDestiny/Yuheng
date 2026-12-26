@@ -581,6 +581,23 @@ body .sidebar input.model-search { height: 30px; min-height: 30px; }
 .svg-result-open { padding:5px; }
 .svg-result-preview { height:var(--drawing-height); grid-template:minmax(0,1fr) / minmax(0,1fr); }
 .svg-result-preview .svg-preview-status { padding:4px; font-size:11px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.svg-result-preview:has(.svg-preview-progress) { position:relative; isolation:isolate; }
+@media (prefers-reduced-motion:no-preference) {
+  .svg-result-preview:has(.svg-preview-progress)::before {
+    content:""; position:absolute; inset:0; z-index:-1; pointer-events:none;
+    background:linear-gradient(110deg, transparent 12%, color-mix(in srgb,var(--link) 13%,transparent) 50%, transparent 88%);
+    animation:drawing-sweep 3.2s linear infinite;
+  }
+  .svg-result-preview:has(> img) { animation:drawing-reveal 220ms ease-out both; }
+  @keyframes drawing-sweep {
+    from { transform:translateX(-125%); }
+    to { transform:translateX(125%); }
+  }
+  @keyframes drawing-reveal {
+    from { opacity:0; }
+    to { opacity:1; }
+  }
+}
 .svg-result-note { padding:5px 8px; }
 .svg-compare-panel .svg-result-model { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:1px 8px; }
 .svg-compare-panel .provider-icon { grid-row:span 2; }

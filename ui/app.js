@@ -20972,6 +20972,7 @@ function renderResults(retry) {
 }
 function updateDrawingCount(status, text2) {
   const label = "\u6B63\u5728\u7ED8\u5236 \xB7 \u5DF2\u63A5\u6536 " + (text2 || "").length.toLocaleString("zh-CN") + " \u5B57\u7B26";
+  status.classList.add("svg-preview-progress");
   if (status.textContent !== label) status.textContent = label;
 }
 function updateStreamingRow(result) {

@@ -1127,6 +1127,12 @@ try {
   await $("#startTest").click();
   const loadingDrawing = $("#svgResults .svg-result-card:has(.target-source:has-text('alpha')) .svg-result-open").first();
   await loadingDrawing.getByText("正在绘制 · 已接收 0 字符").waitFor();
+  const liveThumbnail = loadingDrawing.locator(".svg-result-preview");
+  const sweep = () => liveThumbnail.evaluate(el=>getComputedStyle(el,"::before").animationName);
+  assert.equal(await sweep(),"drawing-sweep");
+  await page.emulateMedia({reducedMotion:"reduce"});
+  assert.equal(await sweep(),"none");
+  await page.emulateMedia({reducedMotion:"no-preference"});
   await loadingDrawing.click();
   const drawingDialog = $("#svgDetailDialog");
   const settleDrawing = () => drawingDialog.evaluate(async dialog=>{
@@ -1164,9 +1170,12 @@ try {
   await $("body").evaluate(()=>window.continueDrawing());
   await drawingDialog.getByText("已接收 60 字符",{exact:true}).waitFor();
   await loadingDrawing.getByText("正在绘制 · 已接收 60 字符").waitFor({state:"attached"});
+  assert.equal(await sweep(),"drawing-sweep");
   assert.ok(await answer.evaluate(el=>el.isConnected), "Partial SVG chunks should keep the existing status");
   await answer.dispose();
   await $("body").evaluate(()=>window.completeSvg());
+  await liveThumbnail.locator("img").waitFor({state:"attached"});
+  assert.equal(await sweep(),"none");
   await drawingRow.getByText("SVG 已生成").waitFor({state:"attached"});
   await $("#svgDetailPreview img").waitFor();
   assert.ok(await spinner.evaluate(async (icon, {animation,start}) => {
