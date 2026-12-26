@@ -559,7 +559,7 @@ function updateSvgCard(result, info) {
     label: `${result.name} 绘制的鹈鹕骑自行车`, loading: result.loading, emptyStatus: svgEmptyStatus(result, issue), onImageError: syncSvgCompareSelection,
   });
   const progress = result.loading && card.preview.querySelector(".svg-preview-status");
-  if (progress) updateDrawingCount(progress, result.text);
+  if (progress) updateDrawingCount(progress, result);
   rankings.bindCard(card, result, configs.find(c => c.id === result.id));
   card.status.textContent = issue?.copyPrompt ? issue.hint : result.notice || result.error || "";
   card.copy.hidden = !issue?.copyPrompt;
@@ -817,20 +817,29 @@ function renderResults(retry) {
 }
 
 // Keep the card mounted between the first text, the first complete SVG and the final result.
-function updateDrawingCount(status, text) {
-  const label = "正在绘制 · 已接收 " + (text || "").length.toLocaleString("zh-CN") + " 字符";
-  status.classList.add("svg-preview-progress");
-  if (status.textContent !== label) status.textContent = label;
-  if (!status.nextElementSibling) {
+function updateDrawingCount(status, result) {
+  if (!status.classList.contains("svg-preview-progress")) {
+    status.classList.add("svg-preview-progress");
+    const rate = node("span", "svg-preview-rate");
+    rate.title = "根据首段之后的文本接收速度估算，每 4 个字符约为 1 Token";
+    status.replaceChildren(node("span"), rate);
     const dots = node("drawing-dots");
     dots.setAttribute("aria-hidden", "true");
     status.after(dots);
   }
+  const length = result.text?.length || 0;
+  const label = "正在绘制 · 已接收 " + length.toLocaleString("zh-CN") + " 字符";
+  if (status.firstElementChild.textContent !== label) status.firstElementChild.textContent = label;
+  const timing = result.drawingTiming;
+  const elapsed = timing && timing.lastAt - timing.firstAt;
+  const rate = elapsed >= 250 ? (length - timing.firstLength) * 250 / elapsed : 0;
+  const rateLabel = rate > 0 ? "约 " + (rate < 1 ? "<1" : Math.round(rate).toLocaleString("zh-CN")) + " t/s" : "";
+  if (status.lastElementChild.textContent !== rateLabel) status.lastElementChild.textContent = rateLabel;
 }
 
 function updateStreamingRow(result) {
   const progress = svgCards.get(result.id)?.preview.querySelector(".svg-preview-status");
-  if (progress) updateDrawingCount(progress, result.text);
+  if (progress) updateDrawingCount(progress, result);
   const elements = rowElements.get(result.id);
   if (!elements) return;
   const drawing = svgCards.has(result.id);
@@ -965,7 +974,13 @@ async function runTest(targetId = null, session = null, retry) {
           result.firstTokenMs = Math.round(incoming.firstTokenMs);
         }
       } else if (event.type === "delta") {
-        result.text += typeof incoming.textDelta === "string" ? incoming.textDelta : "";
+        const delta = typeof incoming.textDelta === "string" ? incoming.textDelta : "";
+        if (BENCHMARK === SVG_BENCHMARK && delta) {
+          const receivedAt = performance.now();
+          result.drawingTiming ??= { firstAt:receivedAt, firstLength:delta.length };
+          result.drawingTiming.lastAt = receivedAt;
+        }
+        result.text += delta;
         result.reasoningText += typeof incoming.reasoningDelta === "string" ? incoming.reasoningDelta : "";
       } else if (event.type === "result") {
         result.loading = false;

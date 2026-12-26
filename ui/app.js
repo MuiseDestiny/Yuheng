@@ -17651,7 +17651,14 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
   const intro = node2("section", "fp-intro");
   const heading = node2("div", "fp-heading");
   const bank = node2("span", "fp-bank", "\u8BFB\u53D6\u672C\u5730\u53C2\u8003\u5E93\u2026");
-  heading.append(node2("h2", "", "\u6A21\u578B\u6307\u7EB9"), bank);
+  bank.setAttribute("role", "status");
+  const retryBank = node2("button", "link-button fp-bank-retry", "\u91CD\u8BD5");
+  retryBank.type = "button";
+  retryBank.hidden = true;
+  retryBank.setAttribute("aria-label", "\u91CD\u8BD5\u52A0\u8F7D\u6307\u7EB9\u53C2\u8003\u5E93");
+  const bankStatus = node2("div", "fp-bank-status");
+  bankStatus.append(bank, retryBank);
+  heading.append(node2("h2", "", "\u6A21\u578B\u6307\u7EB9"), bankStatus);
   const info = node2("p", "", "\u6BCF\u4E2A\u76EE\u6807\u91C7\u6837 3 \u6B21\uFF0C\u4E0E\u672C\u5730\u53C2\u8003\u5E93\u6BD4\u5BF9\u6570\u5B57\u5206\u5E03\u548C\u5E8F\u5217\u7279\u5F81\u3002\u6392\u540D\u4EC5\u4F9B\u53C2\u8003\uFF0C\u4E0D\u80FD\u8BC1\u660E\u6A21\u578B\u8EAB\u4EFD\u3002");
   const estimate = node2("p", "fp-estimate");
   const status = node2("div", "fp-status");
@@ -17665,7 +17672,7 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
   const cards = /* @__PURE__ */ new Map();
   const expanded = /* @__PURE__ */ new Set();
   const batch = /* @__PURE__ */ new Map();
-  let reference, controller, lastView, initialSelection;
+  let reference, loadingReference, controller, lastView, initialSelection;
   const chosen = () => configs2().filter((c) => selectedIds().has(c.id));
   function paintSample(tile, index, sample, finished) {
     const failed = sample?.error || sample?.state === "failed";
@@ -17914,10 +17921,35 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
     }
   }
   start.addEventListener("click", () => void run(chosen()));
+  async function loadReference() {
+    if (reference || loadingReference) return;
+    loadingReference = true;
+    retryBank.disabled = true;
+    bank.textContent = "\u8BFB\u53D6\u672C\u5730\u53C2\u8003\u5E93\u2026";
+    try {
+      const response = await platform2.request("/api/reference", { signal: AbortSignal.timeout(5e3) });
+      if (!response.ok) throw new Error("\u53C2\u8003\u5E93\u8BF7\u6C42\u5931\u8D25");
+      const data = await response.json();
+      if (!Number.isSafeInteger(data.count) || data.count <= 0 || typeof data.date !== "string" || !data.date) {
+        throw new Error("\u53C2\u8003\u5E93\u4FE1\u606F\u65E0\u6548");
+      }
+      reference = data;
+      bank.textContent = `\u672C\u5730\u5E93 \xB7 ${data.count} \u4E2A\u6A21\u578B \xB7 ${data.date.slice(0, 10)}`;
+    } catch {
+      bank.textContent = "\u53C2\u8003\u5E93\u52A0\u8F7D\u5931\u8D25";
+    } finally {
+      loadingReference = false;
+      retryBank.hidden = Boolean(reference);
+      retryBank.disabled = false;
+      render3();
+    }
+  }
+  retryBank.addEventListener("click", loadReference);
   radio.addEventListener("change", () => {
     document.body.dataset.mode = "fingerprint";
     ui2.compareView.hidden = true;
     update();
+    void loadReference();
   });
   document.addEventListener("keydown", (event) => {
     if (!radio.checked || event.isComposing || document.querySelector("dialog[open]")) return;
@@ -17927,16 +17959,6 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
       start.click();
     }
   }, true);
-  platform2.request("/api/reference").then(async (response) => {
-    if (!response.ok) throw new Error();
-    reference = await response.json();
-    bank.textContent = `\u672C\u5730\u5E93 \xB7 ${reference.count} \u4E2A\u6A21\u578B \xB7 ${reference.date.slice(0, 10)}`;
-    render3();
-  }).catch(() => {
-    reference = null;
-    bank.textContent = "\u53C2\u8003\u5E93\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5237\u65B0";
-    render3();
-  });
   return { render: render3, radio, busy: () => Boolean(controller) };
 }
 
@@ -20809,7 +20831,7 @@ function updateSvgCard(result, info) {
     onImageError: syncSvgCompareSelection
   });
   const progress = result.loading && card.preview.querySelector(".svg-preview-status");
-  if (progress) updateDrawingCount(progress, result.text);
+  if (progress) updateDrawingCount(progress, result);
   rankings.bindCard(card, result, configs.find((c) => c.id === result.id));
   card.status.textContent = issue?.copyPrompt ? issue.hint : result.notice || result.error || "";
   card.copy.hidden = !issue?.copyPrompt;
@@ -21060,19 +21082,28 @@ function renderResults(retry) {
     refreshResultDetail();
   }, retry);
 }
-function updateDrawingCount(status, text2) {
-  const label = "\u6B63\u5728\u7ED8\u5236 \xB7 \u5DF2\u63A5\u6536 " + (text2 || "").length.toLocaleString("zh-CN") + " \u5B57\u7B26";
-  status.classList.add("svg-preview-progress");
-  if (status.textContent !== label) status.textContent = label;
-  if (!status.nextElementSibling) {
+function updateDrawingCount(status, result) {
+  if (!status.classList.contains("svg-preview-progress")) {
+    status.classList.add("svg-preview-progress");
+    const rate2 = node("span", "svg-preview-rate");
+    rate2.title = "\u6839\u636E\u9996\u6BB5\u4E4B\u540E\u7684\u6587\u672C\u63A5\u6536\u901F\u5EA6\u4F30\u7B97\uFF0C\u6BCF 4 \u4E2A\u5B57\u7B26\u7EA6\u4E3A 1 Token";
+    status.replaceChildren(node("span"), rate2);
     const dots = node("drawing-dots");
     dots.setAttribute("aria-hidden", "true");
     status.after(dots);
   }
+  const length = result.text?.length || 0;
+  const label = "\u6B63\u5728\u7ED8\u5236 \xB7 \u5DF2\u63A5\u6536 " + length.toLocaleString("zh-CN") + " \u5B57\u7B26";
+  if (status.firstElementChild.textContent !== label) status.firstElementChild.textContent = label;
+  const timing = result.drawingTiming;
+  const elapsed = timing && timing.lastAt - timing.firstAt;
+  const rate = elapsed >= 250 ? (length - timing.firstLength) * 250 / elapsed : 0;
+  const rateLabel = rate > 0 ? "\u7EA6 " + (rate < 1 ? "<1" : Math.round(rate).toLocaleString("zh-CN")) + " t/s" : "";
+  if (status.lastElementChild.textContent !== rateLabel) status.lastElementChild.textContent = rateLabel;
 }
 function updateStreamingRow(result) {
   const progress = svgCards.get(result.id)?.preview.querySelector(".svg-preview-status");
-  if (progress) updateDrawingCount(progress, result.text);
+  if (progress) updateDrawingCount(progress, result);
   const elements = rowElements.get(result.id);
   if (!elements) return;
   const drawing = svgCards.has(result.id);
@@ -21224,7 +21255,13 @@ async function runTest(targetId = null, session = null, retry) {
           result.firstTokenMs = Math.round(incoming.firstTokenMs);
         }
       } else if (event.type === "delta") {
-        result.text += typeof incoming.textDelta === "string" ? incoming.textDelta : "";
+        const delta = typeof incoming.textDelta === "string" ? incoming.textDelta : "";
+        if (BENCHMARK2 === SVG_BENCHMARK2 && delta) {
+          const receivedAt = performance.now();
+          result.drawingTiming ??= { firstAt: receivedAt, firstLength: delta.length };
+          result.drawingTiming.lastAt = receivedAt;
+        }
+        result.text += delta;
         result.reasoningText += typeof incoming.reasoningDelta === "string" ? incoming.reasoningDelta : "";
       } else if (event.type === "result") {
         result.loading = false;

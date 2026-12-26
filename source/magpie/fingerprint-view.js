@@ -55,7 +55,14 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
   const intro = node("section","fp-intro");
   const heading = node("div","fp-heading");
   const bank = node("span","fp-bank","读取本地参考库…");
-  heading.append(node("h2","","模型指纹"),bank);
+  bank.setAttribute("role","status");
+  const retryBank = node("button","link-button fp-bank-retry","重试");
+  retryBank.type = "button";
+  retryBank.hidden = true;
+  retryBank.setAttribute("aria-label","重试加载指纹参考库");
+  const bankStatus = node("div","fp-bank-status");
+  bankStatus.append(bank,retryBank);
+  heading.append(node("h2","","模型指纹"),bankStatus);
   const info = node("p","","每个目标采样 3 次，与本地参考库比对数字分布和序列特征。排名仅供参考，不能证明模型身份。");
   const estimate = node("p","fp-estimate");
   const status = node("div","fp-status");
@@ -69,7 +76,7 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
   const cards = new Map();
   const expanded = new Set();
   const batch = new Map();
-  let reference, controller, lastView, initialSelection;
+  let reference, loadingReference, controller, lastView, initialSelection;
   const chosen = () => configs().filter(c => selectedIds().has(c.id));
   function paintSample(tile, index, sample, finished) {
     const failed = sample?.error || sample?.state === "failed";
@@ -305,10 +312,35 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
     }
   }
   start.addEventListener("click",()=>void run(chosen()));
+  async function loadReference() {
+    if (reference || loadingReference) return;
+    loadingReference = true;
+    retryBank.disabled = true;
+    bank.textContent = "读取本地参考库…";
+    try {
+      const response = await platform.request("/api/reference",{signal:AbortSignal.timeout(5000)});
+      if (!response.ok) throw new Error("参考库请求失败");
+      const data = await response.json();
+      if (!Number.isSafeInteger(data.count) || data.count <= 0 || typeof data.date !== "string" || !data.date) {
+        throw new Error("参考库信息无效");
+      }
+      reference = data;
+      bank.textContent = `本地库 · ${data.count} 个模型 · ${data.date.slice(0,10)}`;
+    } catch {
+      bank.textContent = "参考库加载失败";
+    } finally {
+      loadingReference = false;
+      retryBank.hidden = Boolean(reference);
+      retryBank.disabled = false;
+      render();
+    }
+  }
+  retryBank.addEventListener("click",loadReference);
   radio.addEventListener("change",()=>{
     document.body.dataset.mode = "fingerprint";
     ui.compareView.hidden = true;
     update();
+    void loadReference();
   });
   document.addEventListener("keydown",event=>{
     if (!radio.checked || event.isComposing || document.querySelector("dialog[open]")) return;
@@ -318,11 +350,5 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
       start.click();
     }
   },true);
-  platform.request("/api/reference").then(async response=>{
-    if (!response.ok) throw new Error();
-    reference = await response.json();
-    bank.textContent = `本地库 · ${reference.count} 个模型 · ${reference.date.slice(0,10)}`;
-    render();
-  }).catch(()=>{reference = null; bank.textContent = "参考库不可用，请刷新"; render();});
   return { render, radio, busy:()=>Boolean(controller) };
 }

@@ -82,6 +82,10 @@ await page.addInitScript(() => {
   const timer = window.setTimeout;
   window.setTimeout = (fn,ms,...args) => timer(fn,ms === 12000 ? 50 : ms===6000 && window.fastUndo ? 400 : ms,...args);
   window.fetch = async (url, init) => {
+    if (url.pathname === "/api/reference" && window.failReference) {
+      window.failReference = false;
+      return Response.json({error:"参考库暂时不可用"},{status:503});
+    }
     if (url.pathname === "/api/intelligence" && window.quizProgress) {
       const {configs} = JSON.parse(init.body);
       const questions = window.quizProgress;
@@ -564,6 +568,7 @@ try {
   await divider.dblclick();
   assert.equal(await sidebarWidth(),originalWidth);
   assert.ok(await $("#modeCandy").isChecked());
+  await $("body").evaluate(()=>{ window.failReference = true; });
   const sliding = await $(".mode-switch").evaluate(async bar=>{
     const indicator = bar.querySelector(".mode-indicator");
     const from = indicator.getBoundingClientRect().left;
@@ -578,6 +583,7 @@ try {
     return from < mid && mid < to && Math.abs(indicator.getBoundingClientRect().left-to)<1;
   });
   assert.equal(sliding,true);
+  await $(".fp-bank").getByText("参考库加载失败").waitFor();
   await page.emulateMedia({reducedMotion:"reduce"});
   await $("label[for=modeCandy]").click();
   assert.equal(await $(".mode-indicator").evaluate(el=>getComputedStyle(el).transitionDuration),"0s");
@@ -812,7 +818,14 @@ try {
   await screenshot("single-account");
   assert.equal(await single.locator("input").isChecked(),true);
   await single.locator("input").uncheck();
+  await $("body").evaluate(()=>{ window.failReference = true; });
   await $("label[for=modeFingerprint]").click();
+  const referenceRetry = frame.getByRole("button",{name:"重试加载指纹参考库"});
+  await referenceRetry.waitFor();
+  assert.ok(await $("#fingerprintStart").isDisabled());
+  await referenceRetry.click();
+  await $(".fp-bank").getByText(/84 个模型/).waitFor();
+  assert.ok(await referenceRetry.isHidden());
   await $("#fingerprintStart:enabled").waitFor();
   await checkButtonHover("#fingerprintStart");
   await screenshot("fingerprint-before");
@@ -1173,6 +1186,7 @@ try {
   await drawingDialog.getByText("正在绘制 SVG").waitFor();
   await drawingDialog.getByText("已接收 42 字符",{exact:true}).waitFor();
   await loadingDrawing.getByText("正在绘制 · 已接收 42 字符").waitFor({state:"attached"});
+  assert.equal(await loadingDrawing.locator(".svg-preview-rate").textContent(),"");
   assert.ok(await $(".drawing-zoom").isHidden());
   assert.doesNotMatch(await $("#svgDetailModel").innerText(),/gpt-demo/);
   await screenshot("drawing-loading");
@@ -1182,9 +1196,14 @@ try {
   assert.ok(await drawingDialog.getByRole("button",{name:"复制 SVG 源码"}).isEnabled());
   await previewTab.click();
   const answer = await drawingRow.locator(".answer-value").elementHandle();
-  await $("body").evaluate(()=>window.continueDrawing());
+  await $("body").evaluate(async ()=>{
+    // Leave enough time between the two chunks to exceed the rate's sampling floor.
+    await new Promise(resolve=>setTimeout(resolve,300));
+    window.continueDrawing();
+  });
   await drawingDialog.getByText("已接收 60 字符",{exact:true}).waitFor();
   await loadingDrawing.getByText("正在绘制 · 已接收 60 字符").waitFor({state:"attached"});
+  assert.match(await loadingDrawing.locator(".svg-preview-rate").textContent(),/^约 (?:<1|[1-9][0-9,]*) t\/s$/);
   assert.equal(await dots.count(),1);
   assert.ok(await answer.evaluate(el=>el.isConnected), "Partial SVG chunks should keep the existing status");
   await answer.dispose();

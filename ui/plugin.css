@@ -590,6 +590,7 @@ body .sidebar input.model-search { height: 30px; min-height: 30px; }
   max-width:calc(100% - 8px); padding:3px 8px; border-radius:6px;
   background:var(--surface-soft); color:var(--secondary);
 }
+.svg-preview-rate { display:block; color:var(--muted); }
 @media (prefers-reduced-motion:no-preference) {
   .svg-result-preview > img { animation:drawing-reveal 350ms ease-out both; }
   @keyframes drawing-reveal {
@@ -621,6 +622,8 @@ body .sidebar input.model-search { height: 30px; min-height: 30px; }
 .fp-retry .icon { width:13px; height:13px; }
 .fp-intro p, .fp-note, .fp-status { margin-top: 7px; font-size: 12px; color: var(--secondary); }
 .fp-card small, .fp-bank { font-size: 11px; color: var(--muted); }
+.fp-bank-status { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.fp-bank-retry { font-size:11px; }
 .fp-card .fp-error { color: var(--error); }
 .fp-intro .fp-estimate { color: var(--link); }
 .fp-list { margin-top: 12px; display: grid; gap: 10px; grid-template-columns: minmax(0,1fr); }
