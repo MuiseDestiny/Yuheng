@@ -1,6 +1,6 @@
 {
   "name": "magpie-apicheck",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "type": "module",
   "description": "玉衡 Yuheng｜Magpie 大模型测试插件，支持模型对比、API 测速、模型指纹检测和六维智力测试。跨供应商和账号比较 GPT、Claude、Gemini 的推理、SVG 绘图、首字延迟和 Token 用量。LLM benchmark and model comparison for Magpie with API latency, throughput and model fingerprinting.",
