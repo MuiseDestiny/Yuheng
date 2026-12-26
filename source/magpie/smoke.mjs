@@ -1125,7 +1125,9 @@ try {
   assert.equal(await $(".answer-value").count(),0);
   await $("body").evaluate(()=>{window.holdDrawing=true;});
   await $("#startTest").click();
-  await $("#svgResults .svg-result-card:has(.target-source:has-text('alpha')) .svg-result-open").first().click();
+  const loadingDrawing = $("#svgResults .svg-result-card:has(.target-source:has-text('alpha')) .svg-result-open").first();
+  await loadingDrawing.getByText("正在绘制 · 已接收 0 字符").waitFor();
+  await loadingDrawing.click();
   const drawingDialog = $("#svgDetailDialog");
   const settleDrawing = () => drawingDialog.evaluate(async dialog=>{
     await Promise.all(dialog.getAnimations().map(a=>a.finished));
@@ -1149,6 +1151,7 @@ try {
   await $("body").evaluate(()=>window.startDrawing());
   await drawingDialog.getByText("正在绘制 SVG").waitFor();
   await drawingDialog.getByText("已接收 42 字符",{exact:true}).waitFor();
+  await loadingDrawing.getByText("正在绘制 · 已接收 42 字符").waitFor({state:"attached"});
   assert.ok(await $(".drawing-zoom").isHidden());
   assert.doesNotMatch(await $("#svgDetailModel").innerText(),/gpt-demo/);
   await screenshot("drawing-loading");
@@ -1160,6 +1163,7 @@ try {
   const answer = await drawingRow.locator(".answer-value").elementHandle();
   await $("body").evaluate(()=>window.continueDrawing());
   await drawingDialog.getByText("已接收 60 字符",{exact:true}).waitFor();
+  await loadingDrawing.getByText("正在绘制 · 已接收 60 字符").waitFor({state:"attached"});
   assert.ok(await answer.evaluate(el=>el.isConnected), "Partial SVG chunks should keep the existing status");
   await answer.dispose();
   await $("body").evaluate(()=>window.completeSvg());
@@ -2176,6 +2180,26 @@ try {
   assert.match(await errorDetails.textContent(),/HTTP 404: 模型未在该账号下启用/);
   await page.keyboard.press("Escape");
   await errorDetails.waitFor({state:"hidden"});
+  await $("label[for=modePelican]").click();
+  const cardSize = frame.getByRole("slider",{name:"卡片大小"});
+  const thumbnail = $(".svg-result-preview").first();
+  await cardSize.waitFor();
+  const compact = await thumbnail.boundingBox();
+  assert.ok(compact.height < 138);
+  const savedSize = page.waitForResponse(response=>response.url().endsWith("/api/state") && response.ok() &&
+    response.request().method() === "POST" && response.request().postDataJSON()["apicheck.drawingSize.v1"] === "328");
+  await cardSize.press("End");
+  await savedSize;
+  const large = await thumbnail.boundingBox();
+  assert.ok(large.height > compact.height && large.width > compact.width);
+  await page.setViewportSize({width:360,height:640});
+  await page.goto("http://localhost:3456/?theme=dark");
+  await $("body.ready").waitFor();
+  await $("label[for=modePelican]").click();
+  assert.equal(await cardSize.inputValue(),"328");
+  assert.ok(await thumbnail.evaluate(el=>el.getBoundingClientRect().right <= innerWidth));
+  await cardSize.scrollIntoViewIfNeeded();
+  await screenshot("drawing-cards-narrow");
   assert.ok(errors.length<=1 && errors.every(text=>text.includes("403")),JSON.stringify(errors));
   console.log("UI smoke passed");
 } catch(e) {

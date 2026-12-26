@@ -16991,6 +16991,16 @@ function taskExport(shown, task) {
   return report;
 }
 
+// magpie/drawing-size.js
+var drawingSizeKey = "apicheck.drawingSize.v1";
+var drawingSize = { min: 156, max: 328, step: 4, initial: 192 };
+function readDrawingSize(value) {
+  if (typeof value !== "string" || !/^\d{3}$/.test(value)) return null;
+  const size = Number(value);
+  const { min, max, step } = drawingSize;
+  return size >= min && size <= max && (size - min) % step === 0 ? size : null;
+}
+
 // magpie/platform.js
 async function openWorkspace(keys) {
   const params = new URLSearchParams(location.search);
@@ -17191,7 +17201,7 @@ async function openWorkspace(keys) {
     },
     setItem(key2, value) {
       if (key2 === keys.configs) return rememberModels(JSON.parse(value));
-      if (key2 === keys.theme || state[key2] === value || !configurations.length && key2 !== widthKey && key2 !== promptKey) return;
+      if (key2 === keys.theme || state[key2] === value || !configurations.length && ![widthKey, promptKey, drawingSizeKey].includes(key2)) return;
       state[key2] = value;
       changed();
     },
@@ -19825,6 +19835,27 @@ function mount2({ ui: ui2, icon: icon2, node: node2, svgNode: svgNode2, platform
   ui2.noResults.querySelector("h3").textContent = "\u9009\u62E9\u8981\u5BF9\u6BD4\u7684\u6A21\u578B";
   ui2.noResults.querySelector("p").textContent = "\u6700\u591A\u540C\u65F6\u6D4B\u8BD5 8 \u4E2A\u6A21\u578B\uFF0C\u5728\u8FD9\u91CC\u67E5\u770B\u7B54\u6848\u3001\u8017\u65F6\u548C\u7528\u91CF\u3002";
   ui2.emptyAddModel.remove();
+  const drawingActions = node2("div", "drawing-actions");
+  const sizeLabel = node2("label", "drawing-size", "\u5361\u7247\u5927\u5C0F");
+  const sizeControl = node2("input");
+  Object.assign(sizeControl, {
+    type: "range",
+    min: drawingSize.min,
+    max: drawingSize.max,
+    step: drawingSize.step,
+    value: readDrawingSize(platform2.local.getItem(drawingSizeKey)) ?? drawingSize.initial
+  });
+  const resizeDrawings = () => {
+    const size = sizeControl.valueAsNumber;
+    ui2.svgResults.style.setProperty("--drawing-width", size + "px");
+    ui2.svgResults.style.setProperty("--drawing-height", Math.round(size * 0.58) + "px");
+  };
+  sizeControl.addEventListener("input", resizeDrawings);
+  sizeControl.addEventListener("change", () => platform2.local.setItem(drawingSizeKey, sizeControl.value));
+  sizeLabel.append(sizeControl);
+  ui2.svgCompareButton.before(drawingActions);
+  drawingActions.append(sizeLabel, ui2.svgCompareButton);
+  resizeDrawings();
   const { drawingPreview, openDrawing: openDrawing2, updateDrawing: updateDrawing2 } = mountDrawingView({ ui: ui2, node: node2, icon: icon2, openDialog: openDialog2, platform: platform2, copyText: copyText2 });
   workspace.append(rankings2.panel);
   mountTimeline(workspace, { platform: platform2, node: node2, icon: icon2, drawingPreview, rankings: rankings2, intelligence });
@@ -20687,6 +20718,8 @@ function updateSvgCard(result, info) {
     emptyStatus: svgEmptyStatus(result, issue),
     onImageError: syncSvgCompareSelection
   });
+  const progress = result.loading && card.preview.querySelector(".svg-preview-status");
+  if (progress) updateDrawingCount(progress, result.text);
   rankings.bindCard(card, result, configs.find((c) => c.id === result.id));
   card.status.textContent = issue?.copyPrompt ? issue.hint : result.notice || result.error || "";
   card.copy.hidden = !issue?.copyPrompt;
@@ -20937,7 +20970,13 @@ function renderResults(retry) {
     refreshResultDetail();
   }, retry);
 }
+function updateDrawingCount(status, text2) {
+  const label = "\u6B63\u5728\u7ED8\u5236 \xB7 \u5DF2\u63A5\u6536 " + (text2 || "").length.toLocaleString("zh-CN") + " \u5B57\u7B26";
+  if (status.textContent !== label) status.textContent = label;
+}
 function updateStreamingRow(result) {
+  const progress = svgCards.get(result.id)?.preview.querySelector(".svg-preview-status");
+  if (progress) updateDrawingCount(progress, result.text);
   const elements = rowElements.get(result.id);
   if (!elements) return;
   const drawing = svgCards.has(result.id);

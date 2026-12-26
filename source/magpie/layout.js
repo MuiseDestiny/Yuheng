@@ -4,6 +4,7 @@ import { intelligenceView } from "./intelligence-view.js";
 import { mountDivider } from "./sidebar-width.js";
 import { mountTimeline } from "./timeline-view.js";
 import { mountDrawingView } from "./drawing-view.js";
+import { drawingSize, drawingSizeKey, readDrawingSize } from "./drawing-size.js";
 import { animateDisclosure } from "./disclosure.js";
 import { mountSettings } from "./settings.js";
 import { mountModelFilters } from "./model-filters.js";
@@ -373,6 +374,24 @@ export function mount({ ui, icon, node, svgNode, platform, rankings, configs, sh
   ui.noResults.querySelector("h3").textContent = "选择要对比的模型";
   ui.noResults.querySelector("p").textContent = "最多同时测试 8 个模型，在这里查看答案、耗时和用量。";
   ui.emptyAddModel.remove();
+  const drawingActions = node("div","drawing-actions");
+  const sizeLabel = node("label","drawing-size","卡片大小");
+  const sizeControl = node("input");
+  Object.assign(sizeControl,{
+    type:"range", min:drawingSize.min, max:drawingSize.max, step:drawingSize.step,
+    value:readDrawingSize(platform.local.getItem(drawingSizeKey)) ?? drawingSize.initial,
+  });
+  const resizeDrawings = () => {
+    const size = sizeControl.valueAsNumber;
+    ui.svgResults.style.setProperty("--drawing-width",size + "px");
+    ui.svgResults.style.setProperty("--drawing-height",Math.round(size * 0.58) + "px");
+  };
+  sizeControl.addEventListener("input",resizeDrawings);
+  sizeControl.addEventListener("change",() => platform.local.setItem(drawingSizeKey,sizeControl.value));
+  sizeLabel.append(sizeControl);
+  ui.svgCompareButton.before(drawingActions);
+  drawingActions.append(sizeLabel,ui.svgCompareButton);
+  resizeDrawings();
   const {drawingPreview,openDrawing,updateDrawing} = mountDrawingView({ui,node,icon,openDialog,platform,copyText});
   workspace.append(rankings.panel);
   mountTimeline(workspace, { platform, node, icon, drawingPreview, rankings, intelligence });

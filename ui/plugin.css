@@ -548,8 +548,15 @@ body .sidebar input.model-search { height: 30px; min-height: 30px; }
 }
 @media (min-width: 701px) {
 }
-.svg-result-heading { align-items:center; }
+.svg-result-heading {
+  grid-template-columns:20px minmax(0,1fr) 28px; grid-template-rows:28px auto;
+  align-items:center; column-gap:5px; row-gap:2px; padding:6px 8px;
+}
+.svg-result-heading .svg-compare-choice { width:20px; min-height:28px; }
+.svg-result-retry.icon-button { width:28px; height:28px; flex-basis:28px; }
+.svg-result-retry .icon { width:14px; height:14px; }
 .svg-result-heading > .provider-icon { grid-row:1; justify-self:center; }
+.svg-result-heading > .provider-icon { width:28px; height:28px; }
 .drawing-meta { grid-column:1 / -1; grid-row:2; display:flex; align-items:center; gap:6px; min-width:0; min-height:22px; container:drawing-meta / inline-size; }
 .drawing-meta .target-source { flex:1; font-family:var(--font); }
 .drawing-rating { display:flex; align-items:center; flex:none; margin-left:auto; }
@@ -566,10 +573,15 @@ body .sidebar input.model-search { height: 30px; min-height: 30px; }
   .drawing-rating button { width:17px; }
   .drawing-rating .icon { width:14px; height:14px; }
 }
-@container workspace (max-width:380px) {
-  .svg-results { grid-template-columns:minmax(0,1fr); }
-}
-.svg-result-preview { grid-template:minmax(0,1fr) / minmax(0,1fr); }
+.svg-compare-toolbar > .drawing-actions { align-items:center; gap:6px 10px; margin-left:auto; }
+.drawing-size { display:inline-flex; align-items:center; gap:6px; color:var(--muted); font-size:var(--text-xs); white-space:nowrap; }
+.drawing-size input { width:82px; margin:0; accent-color:var(--link); cursor:pointer; }
+.drawing-size input:focus-visible { outline:2px solid var(--link); outline-offset:3px; }
+.svg-results { grid-template-columns:repeat(auto-fill,min(100%,var(--drawing-width))); gap:10px; }
+.svg-result-open { padding:5px; }
+.svg-result-preview { height:var(--drawing-height); grid-template:minmax(0,1fr) / minmax(0,1fr); }
+.svg-result-preview .svg-preview-status { padding:4px; font-size:11px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.svg-result-note { padding:5px 8px; }
 .svg-compare-panel .svg-result-model { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:1px 8px; }
 .svg-compare-panel .provider-icon { grid-row:span 2; }
 .sidebar input[type=radio] { accent-color: var(--accent); width: 14px; height: 14px; margin: 0; }

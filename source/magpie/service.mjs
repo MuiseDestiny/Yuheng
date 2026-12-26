@@ -11,6 +11,7 @@ import { runFingerprint, referenceInfo } from "./fingerprint.mjs";
 import { createPaper } from "./intelligence.js";
 import { runIntelligence } from "./intelligence-runner.mjs";
 import { readWidth, widthKey } from "./sidebar-width.js";
+import { drawingSizeKey, readDrawingSize } from "./drawing-size.js";
 import { providerMarks } from "./provider-marks.mjs";
 import { createTimeline, redact } from "./timeline.mjs";
 import { gatewayEvent } from "./audit.js";
@@ -84,6 +85,10 @@ function serializedState(state) {
     }
     if (key === widthKey) {
       if (typeof value !== "string" || readWidth(value) === null) throw new Error("模型栏宽度无效");
+      continue;
+    }
+    if (key === drawingSizeKey) {
+      if (readDrawingSize(value) === null) throw new Error("绘图卡片尺寸无效");
       continue;
     }
     if (!localKeys.test(key) || typeof value !== "string") throw new Error("不支持的本地记录");

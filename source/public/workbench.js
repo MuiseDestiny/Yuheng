@@ -557,6 +557,8 @@ function updateSvgCard(result, info) {
   renderSvgImage(card.preview, result.text, {
     label: `${result.name} 绘制的鹈鹕骑自行车`, loading: result.loading, emptyStatus: svgEmptyStatus(result, issue), onImageError: syncSvgCompareSelection,
   });
+  const progress = result.loading && card.preview.querySelector(".svg-preview-status");
+  if (progress) updateDrawingCount(progress, result.text);
   rankings.bindCard(card, result, configs.find(c => c.id === result.id));
   card.status.textContent = issue?.copyPrompt ? issue.hint : result.notice || result.error || "";
   card.copy.hidden = !issue?.copyPrompt;
@@ -814,7 +816,14 @@ function renderResults(retry) {
 }
 
 // Keep the card mounted between the first text, the first complete SVG and the final result.
+function updateDrawingCount(status, text) {
+  const label = "正在绘制 · 已接收 " + (text || "").length.toLocaleString("zh-CN") + " 字符";
+  if (status.textContent !== label) status.textContent = label;
+}
+
 function updateStreamingRow(result) {
+  const progress = svgCards.get(result.id)?.preview.querySelector(".svg-preview-status");
+  if (progress) updateDrawingCount(progress, result.text);
   const elements = rowElements.get(result.id);
   if (!elements) return;
   const drawing = svgCards.has(result.id);

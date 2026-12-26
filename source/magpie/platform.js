@@ -1,6 +1,7 @@
 import { gatewayConfig } from "./gateway.mjs";
 import { widthKey } from "./sidebar-width.js";
 import { promptKey } from "./prompts.js";
+import { drawingSizeKey } from "./drawing-size.js";
 
 // The frame is opaque. Keep the website's synchronous storage contract in
 // memory and serialize writes through the local plugin service.
@@ -202,7 +203,7 @@ export async function openWorkspace(keys) {
     },
     setItem(key, value) {
       if (key === keys.configs) return rememberModels(JSON.parse(value));
-      if (key === keys.theme || state[key] === value || (!configurations.length && key !== widthKey && key !== promptKey)) return;
+      if (key === keys.theme || state[key] === value || (!configurations.length && ![widthKey,promptKey,drawingSizeKey].includes(key))) return;
       state[key] = value;
       changed();
     },

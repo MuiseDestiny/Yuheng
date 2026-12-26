@@ -4419,6 +4419,16 @@ function readWidth(value) {
   return Number.isInteger(width) && width >= minimum && width <= maximum ? width : null;
 }
 
+// magpie/drawing-size.js
+var drawingSizeKey = "apicheck.drawingSize.v1";
+var drawingSize = { min: 156, max: 328, step: 4, initial: 192 };
+function readDrawingSize(value) {
+  if (typeof value !== "string" || !/^\d{3}$/.test(value)) return null;
+  const size = Number(value);
+  const { min, max, step } = drawingSize;
+  return size >= min && size <= max && (size - min) % step === 0 ? size : null;
+}
+
 // magpie/provider-marks.mjs
 import { lstat, readFile as readFile3 } from "node:fs/promises";
 import { join as join3 } from "node:path";
@@ -5489,6 +5499,10 @@ function serializedState(state) {
     }
     if (key === widthKey) {
       if (typeof value !== "string" || readWidth(value) === null) throw new Error("\u6A21\u578B\u680F\u5BBD\u5EA6\u65E0\u6548");
+      continue;
+    }
+    if (key === drawingSizeKey) {
+      if (readDrawingSize(value) === null) throw new Error("\u7ED8\u56FE\u5361\u7247\u5C3A\u5BF8\u65E0\u6548");
       continue;
     }
     if (!localKeys.test(key) || typeof value !== "string") throw new Error("\u4E0D\u652F\u6301\u7684\u672C\u5730\u8BB0\u5F55");
