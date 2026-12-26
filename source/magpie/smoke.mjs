@@ -1128,10 +1128,25 @@ try {
   const loadingDrawing = $("#svgResults .svg-result-card:has(.target-source:has-text('alpha')) .svg-result-open").first();
   await loadingDrawing.getByText("正在绘制 · 已接收 0 字符").waitFor();
   const liveThumbnail = loadingDrawing.locator(".svg-result-preview");
-  const sweep = () => liveThumbnail.evaluate(el=>getComputedStyle(el,"::before").animationName);
-  assert.equal(await sweep(),"drawing-sweep");
+  const dots = liveThumbnail.locator("drawing-dots");
+  const compareFrames = () => dots.evaluate(async field=>{
+    const canvas = field.querySelector("canvas");
+    const { x, y } = field;
+    for (let frame = 0; frame < 8; frame++) await new Promise(requestAnimationFrame);
+    return {
+      rendered:canvas.getContext("2d").getImageData(0,0,canvas.width,canvas.height).data.some(value=>value !== 0),
+      changed:Math.hypot(field.x - x, field.y - y) > 0.01,
+    };
+  });
+  await loadingDrawing.hover();
+  await screenshot("drawing-dot-field");
+  assert.deepEqual(await compareFrames(),{rendered:true,changed:true});
   await page.emulateMedia({reducedMotion:"reduce"});
-  assert.equal(await sweep(),"none");
+  await dots.evaluate(async field=>{
+    for (let frame = 0; field.frame && frame < 30; frame++) await new Promise(requestAnimationFrame);
+  });
+  assert.equal(await dots.evaluate(field=>field.frame),0);
+  assert.deepEqual(await compareFrames(),{rendered:true,changed:false});
   await page.emulateMedia({reducedMotion:"no-preference"});
   await loadingDrawing.click();
   const drawingDialog = $("#svgDetailDialog");
@@ -1170,12 +1185,12 @@ try {
   await $("body").evaluate(()=>window.continueDrawing());
   await drawingDialog.getByText("已接收 60 字符",{exact:true}).waitFor();
   await loadingDrawing.getByText("正在绘制 · 已接收 60 字符").waitFor({state:"attached"});
-  assert.equal(await sweep(),"drawing-sweep");
+  assert.equal(await dots.count(),1);
   assert.ok(await answer.evaluate(el=>el.isConnected), "Partial SVG chunks should keep the existing status");
   await answer.dispose();
   await $("body").evaluate(()=>window.completeSvg());
   await liveThumbnail.locator("img").waitFor({state:"attached"});
-  assert.equal(await sweep(),"none");
+  assert.equal(await dots.count(),0);
   await drawingRow.getByText("SVG 已生成").waitFor({state:"attached"});
   await $("#svgDetailPreview img").waitFor();
   assert.ok(await spinner.evaluate(async (icon, {animation,start}) => {

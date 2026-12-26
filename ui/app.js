@@ -8734,11 +8734,11 @@ var init_katex = __esm({
       }
       if (group.colSeparationType === "align") {
         var _cols = group.cols || [];
-        var spacing2 = "";
+        var spacing3 = "";
         for (var _i22 = 1; _i22 < _cols.length; _i22++) {
-          spacing2 += _i22 % 2 ? "0em " : "1em ";
+          spacing3 += _i22 % 2 ? "0em " : "1em ";
         }
-        table.setAttribute("columnspacing", spacing2.trim());
+        table.setAttribute("columnspacing", spacing3.trim());
       } else if (group.colSeparationType === "alignat" || group.colSeparationType === "gather") {
         table.setAttribute("columnspacing", "0em");
       } else if (group.colSeparationType === "small") {
@@ -17447,21 +17447,21 @@ function updateResultFields(el, result, usage, cacheFraction, formatCount2, form
 // magpie/disclosure.js
 function animateDisclosure(disclosure, { prepare, remember, reveal } = {}) {
   const summary = disclosure.querySelector(":scope > summary");
-  let motion;
+  let motion2;
   if (prepare || remember) disclosure.addEventListener("toggle", () => {
-    if (!disclosure.isConnected || motion) return;
+    if (!disclosure.isConnected || motion2) return;
     if (disclosure.open) prepare?.();
     remember?.(disclosure.open);
   });
   summary.addEventListener("click", (event) => {
     if (event.defaultPrevented || !disclosure.animate) return;
-    if (!motion && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!motion2 && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     event.preventDefault();
     const opening = !disclosure.open || disclosure.classList.contains("closing");
     remember?.(opening);
     disclosure.classList.toggle("closing", !opening);
-    if (motion) {
-      motion.reverse();
+    if (motion2) {
+      motion2.reverse();
       return;
     }
     if (opening) {
@@ -17480,16 +17480,16 @@ function animateDisclosure(disclosure, { prepare, remember, reveal } = {}) {
       open3 = { height: box.height + "px" };
     }
     disclosure.classList.add("animating");
-    motion = (reveal || disclosure).animate(opening ? [closed, open3] : [open3, closed], {
+    motion2 = (reveal || disclosure).animate(opening ? [closed, open3] : [open3, closed], {
       duration: 210,
       easing: "cubic-bezier(.25,.7,.25,1)",
       fill: "both"
     });
-    motion.onfinish = () => {
+    motion2.onfinish = () => {
       disclosure.open = !disclosure.classList.contains("closing");
       disclosure.classList.remove("animating", "closing");
-      motion.cancel();
-      motion = null;
+      motion2.cancel();
+      motion2 = null;
     };
   });
 }
@@ -20132,6 +20132,96 @@ function createRankings({ platform: platform2, node: node2, icon: icon2, showToa
   return { panel: panel2, load, rating, drawingMeta, bindCard };
 }
 
+// magpie/drawing-dots.js
+var motion = matchMedia("(prefers-reduced-motion: reduce)");
+var spacing2 = 10;
+var DrawingDots = class extends HTMLElement {
+  connectedCallback() {
+    this.canvas ??= this.appendChild(document.createElement("canvas"));
+    this.context = this.canvas.getContext("2d");
+    if (!this.context) return;
+    this.preview = this.closest(".svg-result-preview");
+    this.resizeObserver = new ResizeObserver(this.resize);
+    this.resizeObserver.observe(this);
+    this.visibilityObserver = new IntersectionObserver(([entry]) => {
+      this.visible = entry.isIntersecting;
+      this.refresh();
+    });
+    this.visibilityObserver.observe(this);
+    this.preview.addEventListener("pointermove", this.move, { passive: true });
+    this.preview.addEventListener("pointerleave", this.leave);
+    motion.addEventListener("change", this.refresh);
+    this.resize();
+  }
+  disconnectedCallback() {
+    if (!this.context) return;
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    this.visible = false;
+    this.pointer = null;
+    this.resizeObserver.disconnect();
+    this.visibilityObserver.disconnect();
+    this.preview.removeEventListener("pointermove", this.move);
+    this.preview.removeEventListener("pointerleave", this.leave);
+    motion.removeEventListener("change", this.refresh);
+  }
+  move = (event) => {
+    if (event.pointerType !== "mouse" || motion.matches) return;
+    const bounds = this.getBoundingClientRect();
+    this.pointer = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+  };
+  leave = () => {
+    this.pointer = null;
+  };
+  resize = () => {
+    const { width, height } = this.getBoundingClientRect();
+    this.width = width;
+    this.height = height;
+    const scale = Math.min(devicePixelRatio || 1, 2);
+    this.canvas.width = Math.round(width * scale);
+    this.canvas.height = Math.round(height * scale);
+    this.context.setTransform(scale, 0, 0, scale, 0, 0);
+    this.color = getComputedStyle(this).color;
+    this.x = width / 2;
+    this.y = height / 2;
+    this.refresh();
+  };
+  refresh = () => {
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    this.paint(performance.now());
+  };
+  paint = (time2) => {
+    const { context, width, height } = this;
+    if (!width || !height) return;
+    const still = motion.matches;
+    const targetX = width * (0.5 + (still ? 0 : 0.17 * Math.sin(time2 / 1600)));
+    const targetY = height * (0.5 + (still ? 0 : 0.16 * Math.cos(time2 / 2e3)));
+    const pointer = still ? null : this.pointer;
+    const easing = still ? 1 : pointer ? 0.15 : 0.065;
+    this.x += ((pointer?.x ?? targetX) - this.x) * easing;
+    this.y += ((pointer?.y ?? targetY) - this.y) * easing;
+    context.clearRect(0, 0, width, height);
+    context.fillStyle = this.color;
+    const reach = Math.min(width, height) * 0.48;
+    for (let y2 = height % spacing2 / 2; y2 < height; y2 += spacing2) {
+      for (let x2 = width % spacing2 / 2; x2 < width; x2 += spacing2) {
+        const dx = x2 - this.x;
+        const dy = y2 - this.y;
+        const distance = Math.hypot(dx, dy);
+        const strength = Math.max(0, 1 - distance / reach) ** 2;
+        const push = 10 * strength / Math.max(distance, 1);
+        context.globalAlpha = 0.24 + strength * 0.66;
+        context.beginPath();
+        context.arc(x2 + dx * push, y2 + dy * push, 0.8 + strength * 1.15, 0, Math.PI * 2);
+        context.fill();
+      }
+    }
+    if (this.visible && !still) this.frame = requestAnimationFrame(this.paint);
+  };
+};
+customElements.define("drawing-dots", DrawingDots);
+
 // public/workbench.js
 var KEYS = {
   benchmark: "apicheck.benchmark.v1",
@@ -20974,6 +21064,11 @@ function updateDrawingCount(status, text2) {
   const label = "\u6B63\u5728\u7ED8\u5236 \xB7 \u5DF2\u63A5\u6536 " + (text2 || "").length.toLocaleString("zh-CN") + " \u5B57\u7B26";
   status.classList.add("svg-preview-progress");
   if (status.textContent !== label) status.textContent = label;
+  if (!status.nextElementSibling) {
+    const dots = node("drawing-dots");
+    dots.setAttribute("aria-hidden", "true");
+    status.after(dots);
+  }
 }
 function updateStreamingRow(result) {
   const progress = svgCards.get(result.id)?.preview.querySelector(".svg-preview-status");

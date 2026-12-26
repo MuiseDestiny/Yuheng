@@ -52,6 +52,7 @@ import { arrangeResult, renderProviderMark, renderTargetSource, targetInfo, upda
 import { keepWorkspacePosition } from "../magpie/workspace-scroll.js";
 import { createRankings } from "../magpie/ranking-view.js";
 import { errorTrigger } from "../magpie/error-popover.js";
+import "../magpie/drawing-dots.js";
 import { createTasks, taskVerdict, taskSummary, taskExport, taskHistoryEntry } from "../magpie/prompts.js";
 const platform = await openWorkspace(KEYS);
 const rankings = createRankings({platform,node,icon,showToast});
@@ -820,6 +821,11 @@ function updateDrawingCount(status, text) {
   const label = "正在绘制 · 已接收 " + (text || "").length.toLocaleString("zh-CN") + " 字符";
   status.classList.add("svg-preview-progress");
   if (status.textContent !== label) status.textContent = label;
+  if (!status.nextElementSibling) {
+    const dots = node("drawing-dots");
+    dots.setAttribute("aria-hidden", "true");
+    status.after(dots);
+  }
 }
 
 function updateStreamingRow(result) {
