@@ -874,8 +874,21 @@ try {
   assert.equal(await $(".fp-card .result-paused").textContent(),"已停用");
   await $('.tl-run[data-kind="fingerprint"]').waitFor();
   const leaderboard = $(".model-ranking");
+  async function checkRankingColumns() {
+    const table = leaderboard.locator(".rank-table");
+    assert.deepEqual((await table.locator("th").allTextContents()).slice(2,4),["供应商","账号/密钥"]);
+    assert.ok(await table.evaluate(el=>Array.from(el.tBodies[0].rows).every(row=>{
+      if (row.matches(".rank-facts")) return row.cells[0].colSpan === 6;
+      if (row.cells.length !== 6 || !row.cells[2].querySelector(".provider-mark + .rank-source")
+        || !row.cells[3].querySelector(".rank-account")) return false;
+      const provider = row.cells[2].getBoundingClientRect();
+      const account = row.cells[3].getBoundingClientRect();
+      return provider.right <= account.left + 1 && Math.abs(provider.top + provider.height/2 - account.top - account.height/2) < 1;
+    })));
+  }
   assert.ok(await leaderboard.evaluate(el=>el.nextElementSibling.matches(".timeline")));
   await leaderboard.getByText("平均 1,215 Tokens").waitFor();
+  await checkRankingColumns();
   assert.equal(await $(".fp-disclosure").getAttribute("data-tone"),"neutral");
   // Reproduce a scrollbar that takes up layout space even on overlay-scrollbar hosts.
   await $("html").evaluate(root=>{
@@ -1093,6 +1106,7 @@ try {
   assert.doesNotMatch(await $(".row-model-info small").first().textContent(),/\//);
   await screenshot("results");
   await leaderboard.getByText("正确率 100%").nth(1).waitFor();
+  await checkRankingColumns();
   await leaderboard.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
   await screenshot("ranking-candy");
   await divider.press("End");
@@ -1407,6 +1421,7 @@ try {
   await iqEntry.locator(".iq-series").nth(1).waitFor({state:"attached"});
   assert.equal(await iqEntry.locator(".iq-question").count(),6);
   await leaderboard.getByText("66.7",{exact:true}).waitFor();
+  await checkRankingColumns();
   assert.equal(intelligenceCalls.length,12);
   await iqEntry.locator(".tl-summary").click();
   assert.equal(await $(".tl-archive").count(),0);
@@ -2064,11 +2079,13 @@ try {
     await $("body.ready").waitFor();
     await $("label[for=modePelican]").click();
     await leaderboard.locator(".rank-account").nth(1).waitFor();
+    await checkRankingColumns();
     assert.deepEqual(await leaderboard.locator(".rank-account").allTextContents(),["实验账号","a•••st@example.org"]);
     assert.deepEqual(await leaderboard.locator(".rank-value").allTextContents(),["5.0","待评分"]);
     await leaderboard.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
     await screenshot("ranking-accounts-"+theme);
     await switchBoard("历史总榜");
+    await checkRankingColumns();
     assert.equal(await leaderboard.locator(".rank-account").filter({hasText:"实验账号"}).count(),1);
     assert.ok(await leaderboard.locator(".rank-account").filter({hasText:"自动分配"}).count()>0);
   }

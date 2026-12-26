@@ -19792,7 +19792,7 @@ function createRankings({ platform: platform2, node: node2, icon: icon2, showToa
     const rows = historical ? data.history : data.current;
     const table = node2("table", "rank-table");
     table.setAttribute("aria-label", historical ? "\u5386\u53F2\u603B\u699C" : "\u672C\u6B21\u53C2\u4E0E");
-    const columns = ["\u6392\u540D", "\u6A21\u578B", "\u4F9B\u5E94\u5546 / \u8D26\u53F7", art ? "\u5DF2\u8BC4" : "\u8BA1\u5206", art ? "\u5E73\u5747\u661F\u7EA7" : kind === "intelligence" ? "\u667A\u529B\u5F97\u5206" : "\u7EFC\u5408\u5206"];
+    const columns = ["\u6392\u540D", "\u6A21\u578B", "\u4F9B\u5E94\u5546", "\u8D26\u53F7/\u5BC6\u94A5", art ? "\u5DF2\u8BC4" : "\u8BA1\u5206", art ? "\u5E73\u5747\u661F\u7EA7" : kind === "intelligence" ? "\u667A\u529B\u5F97\u5206" : "\u7EFC\u5408\u5206"];
     const labels2 = table.createTHead().insertRow();
     for (const column of columns) {
       const th = node2("th", "", column);
@@ -19813,14 +19813,13 @@ function createRankings({ platform: platform2, node: node2, icon: icon2, showToa
       model.title = row.model;
       const source = info2?.source || (slash > 0 ? row.model.slice(0, slash) : "Magpie");
       const provider = node2("div", "rank-provider");
-      const account = accountLabel(row.account, row.model, platform2);
-      const identity = node2("span", "rank-identity");
-      identity.append(node2("span", "rank-source", source));
-      if (account) identity.append(node2("small", "rank-account", account));
-      provider.title = [source, account].filter(Boolean).join(" \xB7 ");
-      provider.append(providerMark(info2, platform2, node2, icon2), identity);
+      provider.title = source;
+      provider.append(providerMark(info2, platform2, node2, icon2), node2("span", "rank-source", source));
+      const account = node2("span", "rank-account", accountLabel(row.account, row.model, platform2) || "\u2014");
+      account.title = account.textContent;
       tr.insertCell().append(model);
       tr.insertCell().append(provider);
+      tr.insertCell().append(account);
       const times = tr.insertCell();
       times.textContent = (historical ? row.count : row.count + "/" + row.total) + (art ? " \u5F20" : " \u6B21");
       const score = node2("div", "rank-value");
@@ -19833,7 +19832,7 @@ function createRankings({ platform: platform2, node: node2, icon: icon2, showToa
         const metrics = tbody.insertRow();
         metrics.className = "rank-facts";
         const facts = metrics.insertCell();
-        facts.colSpan = 5;
+        facts.colSpan = columns.length;
         const values = [qualityLabels[kind] + " " + Number(row.quality.toFixed(1)) + (kind === "audit" ? " \u5206" : "%")];
         if (row.ms != null) values.push((kind === "intelligence" ? "\u6BCF\u9898\u8017\u65F6 " : "\u5E73\u5747\u8017\u65F6 ") + formatFirstTokenDelay(row.ms));
         if (row.tokens != null) values.push("\u5E73\u5747 " + count2(row.tokens) + " Tokens");

@@ -66,7 +66,7 @@ export function createRankings({platform,node,icon,showToast}) {
     const rows = historical ? data.history : data.current;
     const table = node("table","rank-table");
     table.setAttribute("aria-label",historical ? "历史总榜" : "本次参与");
-    const columns = ["排名","模型","供应商 / 账号",art ? "已评" : "计分",art ? "平均星级" : kind === "intelligence" ? "智力得分" : "综合分"];
+    const columns = ["排名","模型","供应商","账号/密钥",art ? "已评" : "计分",art ? "平均星级" : kind === "intelligence" ? "智力得分" : "综合分"];
     const labels = table.createTHead().insertRow();
     for (const column of columns) {
       const th = node("th","",column);
@@ -87,14 +87,13 @@ export function createRankings({platform,node,icon,showToast}) {
       model.title = row.model;
       const source = info?.source || (slash > 0 ? row.model.slice(0,slash) : "Magpie");
       const provider = node("div","rank-provider");
-      const account = accountLabel(row.account,row.model,platform);
-      const identity = node("span","rank-identity");
-      identity.append(node("span","rank-source",source));
-      if (account) identity.append(node("small","rank-account",account));
-      provider.title = [source,account].filter(Boolean).join(" · ");
-      provider.append(providerMark(info,platform,node,icon),identity);
+      provider.title = source;
+      provider.append(providerMark(info,platform,node,icon),node("span","rank-source",source));
+      const account = node("span","rank-account",accountLabel(row.account,row.model,platform) || "—");
+      account.title = account.textContent;
       tr.insertCell().append(model);
       tr.insertCell().append(provider);
+      tr.insertCell().append(account);
       const times = tr.insertCell();
       times.textContent = (historical ? row.count : row.count + "/" + row.total) + (art ? " 张" : " 次");
       const score = node("div","rank-value");
@@ -107,7 +106,7 @@ export function createRankings({platform,node,icon,showToast}) {
         const metrics = tbody.insertRow();
         metrics.className = "rank-facts";
         const facts = metrics.insertCell();
-        facts.colSpan = 5;
+        facts.colSpan = columns.length;
         const values = [qualityLabels[kind] + " " + Number(row.quality.toFixed(1)) + (kind === "audit" ? " 分" : "%")];
         if (row.ms != null) values.push((kind === "intelligence" ? "每题耗时 " : "平均耗时 ") + formatFirstTokenDelay(row.ms));
         if (row.tokens != null) values.push("平均 " + count(row.tokens) + " Tokens");
