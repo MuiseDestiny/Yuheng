@@ -23,6 +23,14 @@ async function openBank() {
   return { detector, info };
 }
 
+function errorMessage(data) {
+  for (const value of [data?.error?.message, data?.response?.error?.message, data?.message,
+    data?.response?.incomplete_details?.reason, data?.incomplete_details?.reason]) {
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return "";
+}
+
 async function sample(config, challenge, request, signal, progress) {
   const protocols = config.wire === "auto" ? ["responses","chat-completions"] : [config.wire];
   for (const wire of protocols) {
@@ -32,13 +40,16 @@ async function sample(config, challenge, request, signal, progress) {
     const body = payload.body;
     if (wire === "responses") body.max_output_tokens = 8192;
     else body.max_tokens = 8192;
-    let text = "", last = 0, ended = false, failed = false;
+    let text = "", last = 0, ended = false, failed = false, detail = "";
     const stream = createProviderStreamAccumulator(wire);
     const response = await request(providerEndpoint(config, wire), {
       method:"POST", body, headers:{...providerHeaders(wire, config.apiKey), accept:"text/event-stream"},
       signal, timeoutMs:120000, maxBytes:4*1024*1024, stream:true, retainStreamData:false,
       onStreamEvent(event) {
-        if (event.error || ["error","response.failed","response.incomplete"].includes(event.type)) failed = true;
+        if (event.error || ["error","response.failed","response.incomplete"].includes(event.type)) {
+          failed = true;
+          detail ||= errorMessage(event);
+        }
         if (event.type === "response.completed" || event.type === "message_stop" || event.choices?.[0]?.finish_reason === "stop") ended = true;
         text += stream.push(event).textDelta || "";
         if (performance.now() - last > 180) {
@@ -49,19 +60,21 @@ async function sample(config, challenge, request, signal, progress) {
     });
     if (!response.ok) {
       if (protocols.length === 2 && wire === "responses" && [404,405].includes(response.status)) continue;
-      return { error: `网关返回 HTTP ${response.status}`, wire };
+      const plainText = response.headers?.get("content-type")?.includes("text/plain") && !response.json
+        ? response.text?.trim() : "";
+      return { error: `网关返回 HTTP ${response.status}`, detail:errorMessage(response.json) || detail || plainText, wire };
     }
-    if (response.streamed && (!ended || failed)) return { error:"输出流未完整结束", wire };
+    if (response.streamed && (!ended || failed)) return { error:"输出流未完整结束", detail, wire };
     const data = response.json;
     if (!response.streamed && (data?.error || ["failed","incomplete"].includes(data?.status) ||
-        data?.choices?.[0]?.finish_reason === "length" || data?.stop_reason === "max_tokens")) return { error:"输出未完成", wire };
+        data?.choices?.[0]?.finish_reason === "length" || data?.stop_reason === "max_tokens")) return { error:"输出未完成", detail:errorMessage(data), wire };
     const result = response.streamed ? stream.finish() : parseProviderResponse(data, wire);
     return { wire, text:result.text || "", count:parseNumbers(result.text).length, ms:response.totalMs,
       tokens:resultTokenCount(result.usage || {}) };
   }
 }
 
-async function evaluate(config, challenges, detector, request, emit, signal) {
+async function evaluate(config, challenges, detector, request, emit, signal, sanitizeError) {
   const id = config.id;
   const started = performance.now();
   // Report progress as each reply arrives, but score and save in challenge order.
@@ -82,7 +95,8 @@ async function evaluate(config, challenges, detector, request, emit, signal) {
     const error = result.error || (count < Math.ceil(expected * 0.55) ? "有效数字不足" : "");
     report(count, error ? "failed" : "done");
     return {
-      stats: {expected, count, error, wire:result.wire, ms:result.ms, tokens:result.tokens},
+      stats: {expected, count, error, detail:result.detail ? sanitizeError(result.detail) : undefined,
+        wire:result.wire, ms:result.ms, tokens:result.tokens},
       output: error ? null : {text:result.text, expected_count:expected},
     };
   }));
@@ -100,14 +114,14 @@ async function evaluate(config, challenges, detector, request, emit, signal) {
   emit({type:"rating", result});
 }
 
-export async function runFingerprint({configs}, emit, request, signal) {
+export async function runFingerprint({configs,sanitizeError}, emit, request, signal) {
   loading ??= openBank().catch(error => { loading = null; throw error; });
   const {detector,info} = await loading.catch(() => { throw new Error("本地参考库读取失败，请检查插件安装文件"); });
   signal.throwIfAborted();
   const challenges = generateChallenges(3);
   emit({type:"start", total:configs.length, count:info.count, date:info.date});
   // Share challenges across targets, never the replies or the account route.
-  await Promise.all(configs.map(config => evaluate(config, challenges, detector, request, emit, signal)));
+  await Promise.all(configs.map(config => evaluate(config, challenges, detector, request, emit, signal, sanitizeError)));
   signal.throwIfAborted();
   emit({type:"complete"});
 }

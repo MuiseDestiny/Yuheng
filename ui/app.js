@@ -730,8 +730,8 @@ var init_katex = __esm({
     "use strict";
     ParseError = class _ParseError extends Error {
       // The underlying error message without any context added.
-      constructor(message, token) {
-        var error = "KaTeX parse error: " + message;
+      constructor(message2, token) {
+        var error = "KaTeX parse error: " + message2;
         var start;
         var end;
         var loc = token && token.loc;
@@ -769,7 +769,7 @@ var init_katex = __esm({
         if (start != null && end != null) {
           this.length = end - start;
         }
-        this.rawMessage = message;
+        this.rawMessage = message2;
       }
     };
     uppercase = /([A-Z])/g;
@@ -5051,9 +5051,9 @@ var init_katex = __esm({
       return line;
     };
     makeAnchor = function makeAnchor2(href, classes, children, options) {
-      var anchor = new Anchor(href, classes, children, options);
-      sizeElementFromChildren(anchor);
-      return anchor;
+      var anchor2 = new Anchor(href, classes, children, options);
+      sizeElementFromChildren(anchor2);
+      return anchor2;
     };
     makeFragment = function makeFragment2(children) {
       var fragment = new DocumentFragment(children);
@@ -10276,9 +10276,9 @@ var init_katex = __esm({
         } = _ref;
         var outerMode = parser.mode;
         parser.switchMode("math");
-        var close2 = funcName === "\\(" ? "\\)" : "$";
-        var body = parser.parseExpression(false, close2);
-        parser.expect(close2);
+        var close3 = funcName === "\\(" ? "\\)" : "$";
+        var body = parser.parseExpression(false, close3);
+        parser.expect(close3);
         parser.switchMode(outerMode);
         return {
           type: "styling",
@@ -16309,10 +16309,10 @@ function restoreResultSnapshot(value, {
   if (!results2.length) return null;
   return { savedAt: snapshot.savedAt, prompt: String(snapshot.prompt || ""), results: results2, interrupted };
 }
-function settleInterruptedResult(result, message) {
+function settleInterruptedResult(result, message2) {
   if (!result?.loading) return result;
   const hasPartialOutput = Boolean(result.text || result.reasoningText || result.thinking);
-  const status = String(message || "\u8FD0\u884C\u5DF2\u4E2D\u65AD").trim();
+  const status = String(message2 || "\u8FD0\u884C\u5DF2\u4E2D\u65AD").trim();
   const sentence = /[。！？.!?]$/.test(status) ? status : `${status}\u3002`;
   return {
     ...result,
@@ -16854,8 +16854,8 @@ function mountDivider(sidebar, local) {
     divider.setAttribute("aria-valuemax", String(limit));
     draw(drag ? width : preferred ?? automatic);
   }
-  const observer = new ResizeObserver(resize);
-  observer.observe(bench);
+  const observer2 = new ResizeObserver(resize);
+  observer2.observe(bench);
   divider.addEventListener("pointerdown", (event) => {
     if (drag || !event.isPrimary || event.button !== 0) return;
     event.preventDefault();
@@ -16900,7 +16900,7 @@ function mountDivider(sidebar, local) {
   window.addEventListener("pagehide", (event) => {
     finish(false);
     if (!event.persisted) {
-      observer.disconnect();
+      observer2.disconnect();
       events.abort();
     }
   }, { signal });
@@ -17108,7 +17108,7 @@ async function openWorkspace(keys) {
   }
   let configurations = applyCatalog(initial);
   const warn = document.getElementById("notice");
-  function message(text2) {
+  function message2(text2) {
     warn.hidden = false;
     warn.textContent = text2;
   }
@@ -17201,8 +17201,8 @@ async function openWorkspace(keys) {
       changed();
     }
   };
-  if (!configurations.length) message(catalogError ? "\u8BFB\u53D6\u7F51\u5173\u6A21\u578B\u5931\u8D25 \xB7 " + catalogError : "\u5C1A\u65E0\u53EF\u7528\u6A21\u578B\uFF0C\u8BF7\u5148\u5728 Magpie \u7684\u300C\u4F9B\u5E94\u5546\u300D\u4E2D\u6DFB\u52A0\u6A21\u578B\u3002");
-  else if (initial.accountWarning) message(initial.accountWarning);
+  if (!configurations.length) message2(catalogError ? "\u8BFB\u53D6\u7F51\u5173\u6A21\u578B\u5931\u8D25 \xB7 " + catalogError : "\u5C1A\u65E0\u53EF\u7528\u6A21\u578B\uFF0C\u8BF7\u5148\u5728 Magpie \u7684\u300C\u4F9B\u5E94\u5546\u300D\u4E2D\u6DFB\u52A0\u6A21\u578B\u3002");
+  else if (initial.accountWarning) message2(initial.accountWarning);
   async function refresh() {
     const next = await json("/api/models", {});
     if (next.accountWarning && accounts.size) throw new Error("\u8D26\u53F7\u76EE\u5F55\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u5DF2\u4FDD\u7559\u539F\u5217\u8868");
@@ -17210,7 +17210,7 @@ async function openWorkspace(keys) {
     changedAccounts.clear();
     rebind = false;
     if (configurations.some((c) => !settings2.has(keyFor(c)))) rememberModels(configurations);
-    if (next.accountWarning) message(next.accountWarning);
+    if (next.accountWarning) message2(next.accountWarning);
     else warn.hidden = true;
   }
   async function exportFile(kind, report, toast) {
@@ -17458,19 +17458,19 @@ function animateDisclosure(disclosure, { prepare, remember, reveal } = {}) {
       prepare?.();
       disclosure.open = true;
     }
-    let closed, open2;
+    let closed, open3;
     if (reveal) {
       closed = { gridTemplateRows: "0fr" };
-      open2 = { gridTemplateRows: "1fr" };
+      open3 = { gridTemplateRows: "1fr" };
     } else {
       const box = disclosure.getBoundingClientRect();
       const style = getComputedStyle(disclosure);
       const bottom = parseFloat(style.paddingBottom) + parseFloat(style.borderBottomWidth);
       closed = { height: summary.getBoundingClientRect().bottom - box.top + bottom + "px" };
-      open2 = { height: box.height + "px" };
+      open3 = { height: box.height + "px" };
     }
     disclosure.classList.add("animating");
-    motion = (reveal || disclosure).animate(opening ? [closed, open2] : [open2, closed], {
+    motion = (reveal || disclosure).animate(opening ? [closed, open3] : [open3, closed], {
       duration: 210,
       easing: "cubic-bezier(.25,.7,.25,1)",
       fill: "both"
@@ -17496,6 +17496,101 @@ function fingerprintTone(result) {
   const requested = requestedCandidate(result.model, result.candidates);
   if (!requested) return "neutral";
   return requested === first ? "match" : "mismatch";
+}
+
+// magpie/error-popover.js
+var panel;
+var message;
+var anchor;
+var pinned;
+var leaveTimer;
+function close2() {
+  clearTimeout(leaveTimer);
+  anchor?.setAttribute("aria-expanded", "false");
+  anchor = null;
+  pinned = false;
+  panel.hidePopover();
+  observer.disconnect();
+}
+var observer = new MutationObserver(() => {
+  if (anchor && !anchor.getClientRects().length) close2();
+});
+function leave() {
+  clearTimeout(leaveTimer);
+  if (!pinned) leaveTimer = setTimeout(close2, 160);
+}
+function open2(button, detail) {
+  clearTimeout(leaveTimer);
+  if (anchor === button) return;
+  if (anchor) close2();
+  anchor = button;
+  button.setAttribute("aria-expanded", "true");
+  message.textContent = detail;
+  const rect = button.getBoundingClientRect();
+  const below = innerHeight - rect.bottom - 8;
+  const above = rect.top - 8;
+  panel.style.maxHeight = Math.max(below, above) + "px";
+  panel.showPopover();
+  panel.scrollTop = 0;
+  const { width, height } = panel.getBoundingClientRect();
+  panel.style.left = Math.max(8, Math.min(rect.left, innerWidth - width - 8)) + "px";
+  panel.style.top = (below >= height || below >= above ? rect.bottom : rect.top - height) + "px";
+  observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden"] });
+}
+function mount(node2) {
+  panel = node2("section", "error-popover");
+  panel.id = "testErrorDetails";
+  panel.setAttribute("popover", "manual");
+  panel.setAttribute("aria-label", "\u9519\u8BEF\u8BE6\u60C5");
+  message = node2("div", "error-popover-message");
+  panel.append(node2("strong", "", "\u9519\u8BEF\u8BE6\u60C5"), message);
+  document.body.append(panel);
+  panel.addEventListener("pointerenter", () => clearTimeout(leaveTimer));
+  panel.addEventListener("pointerleave", leave);
+  window.addEventListener("pointerdown", (event) => {
+    if (anchor && !anchor.contains(event.target) && !panel.contains(event.target)) close2();
+  }, true);
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && anchor) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      close2();
+    }
+  }, true);
+  window.addEventListener("scroll", (event) => {
+    if (anchor && !panel.contains(event.target)) close2();
+  }, { capture: true, passive: true });
+  window.addEventListener("resize", () => {
+    if (anchor) close2();
+  });
+}
+function errorTrigger(node2, className, label, detail) {
+  if (!panel) mount(node2);
+  const button = node2("button", "error-trigger " + className, label);
+  button.type = "button";
+  button.setAttribute("aria-controls", panel.id);
+  button.setAttribute("aria-expanded", "false");
+  button.setAttribute("aria-label", label + "\uFF0C\u67E5\u770B\u9519\u8BEF\u8BE6\u60C5");
+  button.addEventListener("pointerenter", (event) => {
+    if (event.pointerType === "mouse" && !pinned) open2(button, detail);
+  });
+  button.addEventListener("pointerleave", () => {
+    if (anchor === button) leave();
+  });
+  button.addEventListener("focus", () => {
+    if (button.matches(":focus-visible")) open2(button, detail);
+  });
+  button.addEventListener("blur", () => {
+    if (anchor === button) close2();
+  });
+  button.addEventListener("click", () => {
+    if (anchor === button && pinned) close2();
+    else {
+      open2(button, detail);
+      pinned = true;
+    }
+  });
+  return button;
 }
 
 // magpie/fingerprint-view.js
@@ -17582,7 +17677,12 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
     } else {
       for (const attr of ["role", "aria-label", "aria-valuemax", "aria-valuenow", "aria-valuetext"]) tile.removeAttribute(attr);
     }
-    if (sample?.error) tile.append(node2("small", "fp-error", sample.error));
+    if (sample?.error) tile.append(errorTrigger(
+      node2,
+      "fp-error",
+      sample.error,
+      [sample.error, sample.detail].filter(Boolean).join("\n\n")
+    ));
   }
   function resultCard(config, info2, nextOnly) {
     const item = node2("article", "fp-card");
@@ -17666,8 +17766,8 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
       disclosure.append(summary, details);
       item.append(disclosure);
       content = details;
-      animateDisclosure(disclosure, { prepare: showRanking2, remember: (open2) => {
-        if (open2) expanded.add(id);
+      animateDisclosure(disclosure, { prepare: showRanking2, remember: (open3) => {
+        if (open3) expanded.add(id);
         else expanded.delete(id);
       } });
       disclosure.open = expanded.has(id);
@@ -18031,7 +18131,7 @@ function intelligenceView({ ui: ui2, node: node2, svgNode: svgNode2, icon: icon2
     }
   }
   function comparison(run, active = false) {
-    const panel = node2("article", "iq-panel iq-comparison");
+    const panel2 = node2("article", "iq-panel iq-comparison");
     const head = node2("div", "iq-head");
     const questions = run.questions;
     const title = node2("h2", "", "\u80FD\u529B\u5BF9\u6BD4");
@@ -18073,7 +18173,7 @@ function intelligenceView({ ui: ui2, node: node2, svgNode: svgNode2, icon: icon2
       return { fill, count: count3 };
     });
     overview.append(chart, summary);
-    panel.append(head, overview, legend);
+    panel2.append(head, overview, legend);
     const rows = run.targets.map((item) => {
       const id = item.account || item.id || "";
       const config = { id, model: item.model, name: item.name || item.model.split("/").at(-1) };
@@ -18216,11 +18316,11 @@ function intelligenceView({ ui: ui2, node: node2, svgNode: svgNode2, icon: icon2
         targets: run.targets.map(({ model: model2, account, answers }, index) => ({ model: model2, account, answers, score: rows[index].metrics }))
       }, showToast2));
       tools.append(save);
-      panel.append(review(node2, icon2, questions, rows));
+      panel2.append(review(node2, icon2, questions, rows));
     }
     if (active) paint(true);
     else finish();
-    return { panel, paint, finish };
+    return { panel: panel2, paint, finish };
   }
   async function begin(paperId, count3) {
     if (controller) return;
@@ -18538,29 +18638,29 @@ function keepWorkspacePosition(element, render3, preferred) {
   if (!scroll || scroll.scrollTop <= 0 || !element.getClientRects().length) return render3();
   const viewport = scroll.getBoundingClientRect();
   const top = viewport.top + (parseFloat(getComputedStyle(scroll).scrollPaddingTop) || 0);
-  let anchor = preferred;
-  let bounds = anchor?.getBoundingClientRect();
+  let anchor2 = preferred;
+  let bounds = anchor2?.getBoundingClientRect();
   if (!bounds || bounds.bottom <= top || bounds.top >= viewport.bottom) {
-    anchor = null;
+    anchor2 = null;
     for (const item of scroll.querySelectorAll(anchors)) {
       const box = item.getBoundingClientRect();
       if (box.bottom <= top || box.top >= viewport.bottom) continue;
-      if (!anchor || box.top >= top - 1) {
-        anchor = item;
+      if (!anchor2 || box.top >= top - 1) {
+        anchor2 = item;
         bounds = box;
       }
       if (box.top >= top - 1) break;
     }
   }
   render3();
-  if (anchor?.isConnected && anchor.getClientRects().length) {
+  if (anchor2?.isConnected && anchor2.getClientRects().length) {
     const position = scroll.scrollTop;
     const previous = correction.get(scroll);
-    const remainder = previous?.position === position && previous.anchor === anchor ? previous.remainder : 0;
-    const shift = anchor.getBoundingClientRect().top - bounds.top + remainder;
+    const remainder = previous?.position === position && previous.anchor === anchor2 ? previous.remainder : 0;
+    const shift = anchor2.getBoundingClientRect().top - bounds.top + remainder;
     const pixels = Math.round(shift);
     if (pixels) scroll.scrollTop = position + pixels;
-    correction.set(scroll, { anchor, position: scroll.scrollTop, remainder: shift - pixels });
+    correction.set(scroll, { anchor: anchor2, position: scroll.scrollTop, remainder: shift - pixels });
   }
 }
 
@@ -18617,18 +18717,18 @@ function outcome(run, item) {
   return target.label || HISTORY_LABELS[target.state] || "\u672A\u5B8C\u6210";
 }
 function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon2, drawingPreview, rankings: rankings2, intelligence }) {
-  const panel = node2("section", "timeline");
-  panel.setAttribute("aria-label", "\u6D4B\u8BD5\u65F6\u95F4\u7EBF");
+  const panel2 = node2("section", "timeline");
+  panel2.setAttribute("aria-label", "\u6D4B\u8BD5\u65F6\u95F4\u7EBF");
   const title = node2("header", "tl-header");
   const count3 = node2("span", "tl-count");
   title.append(node2("h2", "", "\u6D4B\u8BD5\u65F6\u95F4\u7EBF"), count3, node2("small", "", "\u4EC5\u4FDD\u5B58\u5728\u672C\u673A"));
   const list = node2("div", "tl-list");
-  const message = node2("p", "tl-message", "\u6B63\u5728\u8BFB\u53D6\u8BB0\u5F55\u2026");
-  message.setAttribute("role", "status");
+  const message2 = node2("p", "tl-message", "\u6B63\u5728\u8BFB\u53D6\u8BB0\u5F55\u2026");
+  message2.setAttribute("role", "status");
   const more = node2("button", "subtle-button tl-more", "\u67E5\u770B\u66F4\u65E9\u7684\u8BB0\u5F55");
   more.hidden = true;
-  panel.append(title, list, message, more);
-  workspace.append(panel);
+  panel2.append(title, list, message2, more);
+  workspace.append(panel2);
   function identity(item) {
     const account = accountLabel(item.account, item.model, platform2);
     return join([item.model, account, item.paused && "\u5DF2\u505C\u7528"]);
@@ -18704,7 +18804,7 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
         const tile = node2("div");
         tile.append(
           node2("small", "", "\u91C7\u6837 " + (i2 + 1) + (s.state === "running" ? " \xB7 \u4E2D\u65AD" : "")),
-          node2("span", s.error ? "tl-error" : "", s.error || s.count + " / " + s.expected)
+          s.error ? errorTrigger(node2, "tl-error", s.error, [s.error, s.detail].filter(Boolean).join("\n\n")) : node2("span", "", s.count + " / " + s.expected)
         );
         samples.append(tile);
       });
@@ -18793,7 +18893,7 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
     seen.add(run.id);
   }
   let loading = false, refreshAgain = false, failed = false, timer;
-  const observer = new IntersectionObserver((entries) => {
+  const observer2 = new IntersectionObserver((entries) => {
     if (entries.some((entry) => entry.isIntersecting) && !failed) void load(true);
   }, { root: workspace.closest(".workspace-scroll"), rootMargin: "200px" });
   async function load(older = false) {
@@ -18803,17 +18903,17 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
       return;
     }
     loading = true;
-    observer.disconnect();
+    observer2.disconnect();
     const cursor = older && list.lastElementChild?.lastElementChild?.dataset.id;
     const requested = kind;
     try {
       const page = await platform2.json("/api/timeline?kind=" + requested + (cursor ? "&before=" + cursor : ""));
       if (requested !== kind) return;
       if (kind === "intelligence" && !older) void intelligence.restore(page.items.find((item) => item.kind === kind));
-      keepWorkspacePosition(panel, () => {
+      keepWorkspacePosition(panel2, () => {
         page.items.forEach(insert);
         count3.textContent = String(page.count);
-        message.textContent = page.warning || (page.count ? "" : "\u6D4B\u8BD5\u7ED3\u675F\u540E\uFF0C\u53EF\u5728\u8FD9\u91CC\u56DE\u770B\u6BCF\u6B21\u7ED3\u679C\u3002");
+        message2.textContent = page.warning || (page.count ? "" : "\u6D4B\u8BD5\u7ED3\u675F\u540E\uFF0C\u53EF\u5728\u8FD9\u91CC\u56DE\u770B\u6BCF\u6B21\u7ED3\u679C\u3002");
         more.hidden = cursor ? !page.more : seen.size >= page.count;
         more.textContent = "\u67E5\u770B\u66F4\u65E9\u7684\u8BB0\u5F55";
       });
@@ -18823,7 +18923,7 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
     } catch {
       if (requested !== kind) return;
       failed = true;
-      message.textContent = "\u6D4B\u8BD5\u8BB0\u5F55\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u3002";
+      message2.textContent = "\u6D4B\u8BD5\u8BB0\u5F55\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u3002";
       more.hidden = false;
       more.textContent = "\u91CD\u8BD5";
     } finally {
@@ -18831,7 +18931,7 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
       if (refreshAgain) {
         refreshAgain = false;
         void load();
-      } else if (!more.hidden && !failed) observer.observe(more);
+      } else if (!more.hidden && !failed) observer2.observe(more);
     }
   }
   more.addEventListener("click", () => void load(!failed));
@@ -18843,7 +18943,7 @@ function mountTimeline(workspace, { platform: platform2, node: node2, icon: icon
     seen.clear();
     list.replaceChildren();
     count3.textContent = "";
-    message.textContent = "\u6B63\u5728\u8BFB\u53D6\u8BB0\u5F55\u2026";
+    message2.textContent = "\u6B63\u5728\u8BFB\u53D6\u8BB0\u5F55\u2026";
     more.hidden = true;
     void load();
   });
@@ -18874,7 +18974,7 @@ function mountDrawingView({ ui: ui2, node: node2, icon: icon2, openDialog: openD
   const larger = button("+", "\u653E\u5927", () => zoom(level + 1));
   toolbar.append(smaller, reset, larger);
   const header = dialog.querySelector(".modal-heading");
-  const close2 = header.querySelector("[data-close-dialog]");
+  const close3 = header.querySelector("[data-close-dialog]");
   const brand = node2("span", "provider-icon");
   const identity = node2("div", "drawing-identity");
   identity.append(ui2.svgDetailHeading, ui2.svgDetailModel);
@@ -18886,7 +18986,7 @@ function mountDrawingView({ ui: ui2, node: node2, icon: icon2, openDialog: openD
   showImage.prepend(icon2("eye"));
   showCode.prepend(icon2("braces"));
   tabs.append(showImage, showCode);
-  header.replaceChildren(brand, identity, tabs, close2);
+  header.replaceChildren(brand, identity, tabs, close3);
   const source = ui2.svgDetailCode;
   source.tabIndex = 0;
   source.setAttribute("aria-label", "SVG \u6E90\u7801");
@@ -18956,7 +19056,7 @@ function mountDrawingView({ ui: ui2, node: node2, icon: icon2, openDialog: openD
     event.preventDefault();
     if (!dialog.classList.contains("closing")) moveDialog(true);
   }
-  close2.addEventListener("click", dismiss);
+  close3.addEventListener("click", dismiss);
   dialog.addEventListener("cancel", dismiss);
   function selectSource(value) {
     reading = value;
@@ -19229,19 +19329,19 @@ function mountModelFilters({ node: node2, icon: icon2, sidebar, list, onChange }
   button.setAttribute("aria-label", button.title);
   button.setAttribute("aria-haspopup", "dialog");
   button.append(icon2("funnel"));
-  const panel = node2("div", "model-filters");
-  panel.id = "modelFilters";
-  panel.setAttribute("popover", "auto");
-  panel.setAttribute("role", "dialog");
-  panel.setAttribute("aria-label", "\u7B5B\u9009\u6A21\u578B");
-  button.setAttribute("popovertarget", panel.id);
+  const panel2 = node2("div", "model-filters");
+  panel2.id = "modelFilters";
+  panel2.setAttribute("popover", "auto");
+  panel2.setAttribute("role", "dialog");
+  panel2.setAttribute("aria-label", "\u7B5B\u9009\u6A21\u578B");
+  button.setAttribute("popovertarget", panel2.id);
   const header = node2("header");
   const reset = node2("button", "subtle-button", "\u91CD\u7F6E");
-  const close2 = node2("button", "icon-button");
-  close2.setAttribute("aria-label", "\u5173\u95ED\u7B5B\u9009");
-  close2.append(icon2("x"));
-  close2.addEventListener("click", () => panel.hidePopover());
-  header.append(node2("strong", "", "\u7B5B\u9009\u6A21\u578B"), reset, close2);
+  const close3 = node2("button", "icon-button");
+  close3.setAttribute("aria-label", "\u5173\u95ED\u7B5B\u9009");
+  close3.append(icon2("x"));
+  close3.addEventListener("click", () => panel2.hidePopover());
+  header.append(node2("strong", "", "\u7B5B\u9009\u6A21\u578B"), reset, close3);
   const providers = /* @__PURE__ */ new Set(), models = /* @__PURE__ */ new Set();
   const group = (title) => {
     const box = node2("fieldset");
@@ -19262,8 +19362,8 @@ function mountModelFilters({ node: node2, icon: icon2, sidebar, list, onChange }
   status.setAttribute("role", "status");
   account.setAttribute("aria-label", "\u6309\u8D26\u53F7\u7B5B\u9009");
   footer.append(control, status);
-  panel.append(header, sources, names, footer);
-  document.body.append(panel);
+  panel2.append(header, sources, names, footer);
+  document.body.append(panel2);
   const rows = () => list.querySelectorAll(".model-choice");
   const includes = (values, key2) => !values.size || values.has(key2);
   function eligible(row, searching) {
@@ -19323,18 +19423,18 @@ function mountModelFilters({ node: node2, icon: icon2, sidebar, list, onChange }
     account.value = "";
     render3();
     onChange();
-    close2.focus({ preventScroll: true });
+    close3.focus({ preventScroll: true });
   });
   function position() {
     const top = button.getBoundingClientRect().bottom + 6;
-    panel.style.top = top + "px";
-    panel.style.left = Math.max(6, Math.min(sidebar.getBoundingClientRect().left + 5, innerWidth - 286)) + "px";
-    panel.style.maxHeight = Math.max(80, innerHeight - top - 8) + "px";
+    panel2.style.top = top + "px";
+    panel2.style.left = Math.max(6, Math.min(sidebar.getBoundingClientRect().left + 5, innerWidth - 286)) + "px";
+    panel2.style.maxHeight = Math.max(80, innerHeight - top - 8) + "px";
   }
   function keys(event) {
     if (event.key === "Escape" || event.key === "Enter" && (event.metaKey || event.ctrlKey)) event.stopPropagation();
   }
-  panel.addEventListener("beforetoggle", (event) => {
+  panel2.addEventListener("beforetoggle", (event) => {
     if (event.newState === "open") {
       render3();
       position();
@@ -19355,7 +19455,7 @@ function mountModelFilters({ node: node2, icon: icon2, sidebar, list, onChange }
       const current = [...rows()];
       for (const id of providers) if (!current.some((r) => r.dataset.provider === id)) providers.delete(id);
       for (const id of models) if (!current.some((r) => r.dataset.model === id)) models.delete(id);
-      if (panel.matches(":popover-open")) render3();
+      if (panel2.matches(":popover-open")) render3();
     },
     update(total2, hidden) {
       reset.disabled = !this.active;
@@ -19486,14 +19586,14 @@ function mountPageScrollbar(workspace) {
   root.setAttribute("aria-label", "\u6D4B\u8BD5\u5185\u5BB9");
   workspace.before(root);
   root.append(workspace);
-  const observer = new ResizeObserver(() => {
+  const observer2 = new ResizeObserver(() => {
     if (!root.offsetWidth) return;
     const width = root.offsetWidth - root.clientWidth + "px";
     if (document.body.style.getPropertyValue("--page-bar") !== width) {
       document.body.style.setProperty("--page-bar", width);
     }
   });
-  observer.observe(root);
+  observer2.observe(root);
   const events = new AbortController();
   let idle;
   function hide() {
@@ -19508,20 +19608,20 @@ function mountPageScrollbar(workspace) {
   window.addEventListener("pagehide", (event) => {
     hide();
     if (!event.persisted) {
-      observer.disconnect();
+      observer2.disconnect();
       events.abort();
     }
   }, { signal: events.signal });
 }
 function mountSelectionUndo({ sidebar, ui: ui2, node: node2, icon: icon2, selectedIds, toggleSelection: toggleSelection2, rowForModel: rowForModel2 }) {
   const notice = node2("div", "selection-undo");
-  const message = node2("span");
-  message.setAttribute("role", "status");
+  const message2 = node2("span");
+  message2.setAttribute("role", "status");
   const undo = node2("button");
   undo.type = "button";
   undo.append(icon2("undo-2"), "\u64A4\u9500");
   notice.hidden = true;
-  notice.append(message, undo);
+  notice.append(message2, undo);
   sidebar.append(notice);
   let pending = [], timer;
   function dismiss() {
@@ -19540,7 +19640,7 @@ function mountSelectionUndo({ sidebar, ui: ui2, node: node2, icon: icon2, select
     pending = pending.filter((id) => !selectedIds().has(id) && rowForModel2(id));
     if (!pending.length) return dismiss();
     const count3 = "\u5DF2\u53D6\u6D88 " + pending.length + " \u9879";
-    if (message.textContent !== count3) message.textContent = count3;
+    if (message2.textContent !== count3) message2.textContent = count3;
     const label = rowForModel2(pending.at(-1))?.querySelector("input")?.getAttribute("aria-label");
     undo.title = label ? "\u6062\u590D" + label : "\u6062\u590D\u4E0A\u6B21\u53D6\u6D88\u7684\u9009\u62E9";
     notice.hidden = false;
@@ -19573,7 +19673,7 @@ function mountSelectionUndo({ sidebar, ui: ui2, node: node2, icon: icon2, select
   window.addEventListener("pagehide", dismiss);
   return { sync, rememberDeselection: rememberDeselection2 };
 }
-function mount({ ui: ui2, icon: icon2, node: node2, svgNode: svgNode2, platform: platform2, rankings: rankings2, configs: configs2, showToast: showToast2, refresh, busy, selectedIds, editor, openDialog: openDialog2, copyText: copyText2, toggleSelection: toggleSelection2, rowForModel: rowForModel2 }) {
+function mount2({ ui: ui2, icon: icon2, node: node2, svgNode: svgNode2, platform: platform2, rankings: rankings2, configs: configs2, showToast: showToast2, refresh, busy, selectedIds, editor, openDialog: openDialog2, copyText: copyText2, toggleSelection: toggleSelection2, rowForModel: rowForModel2 }) {
   const find = (selector) => document.querySelector(selector);
   const top = find(".plugin-bar");
   const sidebar = find(".sidebar");
@@ -19749,8 +19849,8 @@ function scoreRule(kind, benchmark) {
   return qualityRules[kind] + "\u8017\u65F6\u5360 20 \u5206\uFF0CToken \u7528\u91CF\u5360 10 \u5206\u3002\u4E24\u9879\u5747\u6309\u6743\u91CD \xD7 \u57FA\u51C6 \xF7\uFF08\u57FA\u51C6 + \u5B9E\u6D4B\u503C\uFF09\u8BA1\u5206\uFF0C\u57FA\u51C6\u5206\u522B\u4E3A " + benchmark.ms / 1e3 + " \u79D2\u548C " + count2(benchmark.tokens) + " Tokens\u3002\u7F3A\u5931\u9879\u4E0D\u8BA1\u6743\u91CD\uFF0C\u6309\u5269\u4F59\u9879\u6298\u7B97\u4E3A\u767E\u5206\u5236\u3002" + grouping;
 }
 function createRankings({ platform: platform2, node: node2, icon: icon2, showToast: showToast2 }) {
-  const panel = node2("section", "model-ranking");
-  panel.setAttribute("aria-label", "\u6A21\u578B\u6392\u540D");
+  const panel2 = node2("section", "model-ranking");
+  panel2.setAttribute("aria-label", "\u6A21\u578B\u6392\u540D");
   const header = node2("header", "rank-header");
   const info = node2("details", "rank-info");
   const summary = node2("summary");
@@ -19771,7 +19871,7 @@ function createRankings({ platform: platform2, node: node2, icon: icon2, showToa
   const body = node2("div", "rank-body");
   const note = node2("p", "rank-note");
   note.setAttribute("role", "status");
-  panel.append(header, body, note);
+  panel2.append(header, body, note);
   let kind, data, revision = 0, historical = false;
   const stars = /* @__PURE__ */ new Map();
   const saving = /* @__PURE__ */ new Map();
@@ -19841,16 +19941,16 @@ function createRankings({ platform: platform2, node: node2, icon: icon2, showToa
     }
     const empty = art ? "\u5728\u7ED8\u56FE\u5361\u7247\u6216\u65F6\u95F4\u7EBF\u4E2D\u70B9\u51FB\u661F\u661F\uFF0C\u5373\u53EF\u53C2\u4E0E\u6392\u540D\u3002" : "\u5B8C\u6210\u6D4B\u8BD5\u540E\uFF0C\u6709\u6548\u7ED3\u679C\u4F1A\u5728\u8FD9\u91CC\u6392\u540D\u3002";
     const content = rows.length ? table : node2("p", "rank-empty", empty);
-    keepWorkspacePosition(panel, () => {
+    keepWorkspacePosition(panel2, () => {
       body.replaceChildren(content);
       note.textContent = data.skipped ? "\u6709 " + data.skipped + " \u6761\u8BB0\u5F55\u65E0\u6CD5\u8BFB\u53D6\uFF0C\u5DF2\u8DF3\u8FC7\u3002" : "";
-    }, panel);
+    }, panel2);
   }
   async function load(next) {
     const request = ++revision;
     if (kind !== next) {
       kind = next;
-      panel.dataset.kind = kind;
+      panel2.dataset.kind = kind;
       data = null;
       body.replaceChildren();
       info.open = false;
@@ -19998,7 +20098,7 @@ function createRankings({ platform: platform2, node: node2, icon: icon2, showToa
     };
     void meta.resolveLegacy();
   }
-  return { panel, load, rating, drawingMeta, bindCard };
+  return { panel: panel2, load, rating, drawingMeta, bindCard };
 }
 
 // public/workbench.js
@@ -20223,9 +20323,9 @@ function buttonIcon(name, label, onClick, className = "icon-button") {
   button.addEventListener("click", onClick);
   return button;
 }
-function showToast(message, action = null) {
+function showToast(message2, action = null) {
   clearTimeout(toastTimer);
-  ui.notification.replaceChildren(node("span", "", message));
+  ui.notification.replaceChildren(node("span", "", message2));
   if (action) {
     const button = node("button", "", action.label);
     button.type = "button";
@@ -20240,9 +20340,9 @@ function showToast(message, action = null) {
     if (ui.notification.matches(":popover-open")) ui.notification.hidePopover();
   }, action ? 7e3 : 3800);
 }
-function formError(element, message = "") {
-  element.textContent = message;
-  element.hidden = !message;
+function formError(element, message2 = "") {
+  element.textContent = message2;
+  element.hidden = !message2;
 }
 function openDialog(dialog, focus = null) {
   hideHistoryTip();
@@ -20349,7 +20449,9 @@ function verdictBadge(result) {
   if (BENCHMARK2 === SVG_BENCHMARK2 && verdict.state === "unscored" && extractSvgOutput(result.text)) {
     return document.createDocumentFragment();
   }
-  const badge = node("span", "verdict");
+  const problem = [result.error, result.notice].filter(Boolean).join("\n\n");
+  const badge = problem && !result.loading ? errorTrigger(node, "verdict", verdict.label, problem) : node("span", "verdict");
+  if (badge.matches("button")) badge.replaceChildren();
   badge.dataset.state = verdict.state;
   const symbols2 = { correct: "circle-check", incorrect: "circle-x", error: "triangle-alert", empty: "circle-x", running: "loader-circle", pending: "clock-3", unscored: "circle-help", previous: "file-text" };
   const symbol = icon(symbols2[verdict.state]);
@@ -20487,13 +20589,13 @@ function historySummaryLines(entries) {
   lines.push(node("div", "history-tip-summary", `\u6700\u65B0\uFF1A${attemptLabel(latest.state)} \xB7 ${formatHistoryTime(latest.at)}`));
   return lines;
 }
-function showHistoryTip(anchor, lines) {
+function showHistoryTip(anchor2, lines) {
   clearTimeout(historyTipTimer);
   const tip = ui.historyTip;
   tip.replaceChildren(...lines);
   if (!tip.matches(":popover-open")) tip.showPopover();
-  historyTipAnchor = anchor;
-  const target = anchor.getBoundingClientRect();
+  historyTipAnchor = anchor2;
+  const target = anchor2.getBoundingClientRect();
   const box = tip.getBoundingClientRect();
   const margin = 8;
   const center = target.left + target.width / 2;
@@ -20627,7 +20729,7 @@ function openSvgCompare() {
   const pair = [...svgCompareIds].map((id) => results.find((result) => result.id === id));
   if (pair.some((result) => !result)) return;
   ui.svgComparePanels.replaceChildren(...pair.map((result) => {
-    const panel = node("section", "svg-compare-panel");
+    const panel2 = node("section", "svg-compare-panel");
     const model = node("div", "svg-result-model");
     const info = targetInfo(configs.find((c) => c.id === result.id) || result, platform, result.model);
     const mark = node("span", "provider-icon");
@@ -20637,8 +20739,8 @@ function openSvgCompare() {
     model.append(mark, node("strong", "", result.name), subtitle);
     const preview = node("div", "svg-detail-preview");
     renderSvgImage(preview, result.text, { label: `${result.name} \u7ED8\u5236\u7684\u9E48\u9E55\u9A91\u81EA\u884C\u8F66` });
-    panel.append(model, preview);
-    return panel;
+    panel2.append(model, preview);
+    return panel2;
   }));
   openDialog(ui.svgCompareDialog);
   ui.svgComparePanels.scrollTop = 0;
@@ -20878,9 +20980,9 @@ function updateElapsed() {
   });
 }
 function redactError(error, runConfigs = configs) {
-  let message = String(error?.message || error || "\u672A\u77E5\u9519\u8BEF");
-  for (const config of runConfigs) if (config.apiKey) message = message.split(config.apiKey).join("[API Key]");
-  return message.replace(/\bsk-[A-Za-z0-9._-]{8,}\b/g, "[API Key]").slice(0, 500);
+  let message2 = String(error?.message || error || "\u672A\u77E5\u9519\u8BEF");
+  for (const config of runConfigs) if (config.apiKey) message2 = message2.split(config.apiKey).join("[API Key]");
+  return message2.replace(/\bsk-[A-Za-z0-9._-]{8,}\b/g, "[API Key]").slice(0, 500);
 }
 function stopTests() {
   experiment?.controller.abort();
@@ -20966,8 +21068,8 @@ async function runTest(targetId = null, session = null, retry) {
   renderResults(retry);
   const ids = new Set(runConfigs.map((config) => config.id));
   let streamComplete = false;
-  const failPending = (message) => {
-    results = results.map((result) => ids.has(result.id) && activeRuns.acceptsResult(run, result.id) && result.loading ? settleInterruptedResult({ ...result, totalMs: Date.now() - run.startedAt }, message) : result);
+  const failPending = (message2) => {
+    results = results.map((result) => ids.has(result.id) && activeRuns.acceptsResult(run, result.id) && result.loading ? settleInterruptedResult({ ...result, totalMs: Date.now() - run.startedAt }, message2) : result);
   };
   try {
     const response = await fetch2("/api/compare", {
@@ -21012,9 +21114,9 @@ async function runTest(targetId = null, session = null, retry) {
     if (activeRuns.isActive(run)) failPending("\u6570\u636E\u6D41\u7ED3\u675F\uFF0C\u4F46\u6A21\u578B\u672A\u8FD4\u56DE\u5B8C\u6574\u7ED3\u679C");
   } catch (error) {
     if (!activeRuns.isActive(run)) return;
-    const message = redactError(error, runConfigs);
-    failPending(message);
-    showToast(message);
+    const message2 = redactError(error, runConfigs);
+    failPending(message2);
+    showToast(message2);
   } finally {
     platform.refreshTimeline();
     session?.controller.signal.removeEventListener("abort", relayAbort);
@@ -21495,7 +21597,7 @@ async function refreshModels() {
   return removed.length;
 }
 var updateDetail = mountResultDetail({ ui, node, icon, platform, formatCount, formatMoney, verdictBadge });
-var { openDrawing, updateDrawing, rememberDeselection, settings } = mount({
+var { openDrawing, updateDrawing, rememberDeselection, settings } = mount2({
   ui,
   icon,
   node,

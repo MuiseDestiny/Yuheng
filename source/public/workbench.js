@@ -51,6 +51,7 @@ import { animateDisclosure } from "../magpie/disclosure.js";
 import { arrangeResult, renderProviderMark, renderTargetSource, targetInfo, updateResultFields, mountResultDetail } from "../magpie/result-view.js";
 import { keepWorkspacePosition } from "../magpie/workspace-scroll.js";
 import { createRankings } from "../magpie/ranking-view.js";
+import { errorTrigger } from "../magpie/error-popover.js";
 import { createTasks, taskVerdict, taskSummary, taskExport, taskHistoryEntry } from "../magpie/prompts.js";
 const platform = await openWorkspace(KEYS);
 const rankings = createRankings({platform,node,icon,showToast});
@@ -303,7 +304,9 @@ function verdictBadge(result) {
   if (BENCHMARK === SVG_BENCHMARK && verdict.state === "unscored" && extractSvgOutput(result.text)) {
     return document.createDocumentFragment();
   }
-  const badge = node("span", "verdict");
+  const problem = [result.error, result.notice].filter(Boolean).join("\n\n");
+  const badge = problem && !result.loading ? errorTrigger(node, "verdict", verdict.label, problem) : node("span", "verdict");
+  if (badge.matches("button")) badge.replaceChildren();
   badge.dataset.state = verdict.state;
   const symbols = { correct: "circle-check", incorrect: "circle-x", error: "triangle-alert", empty: "circle-x", running: "loader-circle", pending: "clock-3", unscored: "circle-help", previous: "file-text" };
   const symbol = icon(symbols[verdict.state]);

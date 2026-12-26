@@ -360,7 +360,8 @@ test("fingerprints start every target and sample together and keep out-of-order 
   for (const route of [2,1,0]) {
     for (const index of [2,0,1]) {
       const count = 260 + route*10 + index;
-      const reply = route===1 && index===0 ? new Response(null,{status:429})
+      const reply = route===1 && index===0 ? Response.json({error:{message:
+        "配额已耗尽\n请检查模型权限 Bearer sk-fixture-secret test+二 " + encodeURIComponent("test+二")}}, {status:429})
         : Response.json({object:"response",id:"mock",output_text:numbers.slice(0,count).join(",")});
       groups[route][index].reply.resolve(reply);
       await new Promise(resolve=>setImmediate(resolve));
@@ -372,12 +373,14 @@ test("fingerprints start every target and sample together and keep out-of-order 
   assert.deepEqual(ratings.map(r=>r.id),configs.map(c=>c.id).reverse());
   assert.deepEqual(ratings.map(r=>r.used),[3,2,3]);
   assert.equal(ratings[1].samples[0].error,"网关返回 HTTP 429");
+  assert.equal(ratings[1].samples[0].detail,"配额已耗尽\n请检查模型权限 [已隐藏] [已隐藏] [已隐藏]");
   assert.equal(ratings[1].decision,"partial");
   const counts = [[260,261,262],[0,271,272],[280,281,282]];
   assert.deepEqual(ratings.map(r=>r.samples.map(s=>s.count)).reverse(),counts);
   const {items} = await (await call("api/timeline")).json();
   const saved = await (await call("api/timeline?id="+items[0].id)).json();
   assert.deepEqual(saved.targets.map(target=>target.samples.map(s=>s.count)),counts);
+  assert.equal(saved.targets[1].samples[0].detail,ratings[1].samples[0].detail);
 });
 
 test("stopping fingerprints cancels every in-flight sample on every target",async()=>{

@@ -35,7 +35,7 @@ function comparison(result, task, conversation) {
 
 function fingerprint(result) {
   const candidates = (result.candidates || []).map(({name, model, probability}) => ({name, model, probability}));
-  const samples = (result.samples || []).map(({expected,count,error,ms}) => ({expected,count,error,ms}));
+  const samples = (result.samples || []).map(({expected,count,error,detail,ms}) => ({expected,count,error,detail,ms}));
   const counts = result.samples?.map(sample=>sample.tokens);
   const usage = counts?.length === 3 && counts.every(n=>Number.isSafeInteger(n) && n > 0)
     ? {totalTokens:counts.reduce((sum,n)=>sum+n,0)} : undefined;

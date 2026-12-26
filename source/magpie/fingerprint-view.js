@@ -2,6 +2,7 @@ import { readComparisonStream } from "../public/ndjson.js";
 import { renderTargetSource, targetInfo, renderProviderMark } from "./result-view.js";
 import { animateDisclosure } from "./disclosure.js";
 import { fingerprintTone } from "./fingerprint-match.js";
+import { errorTrigger } from "./error-popover.js";
 
 const key = "apicheck.fingerprints.v1";
 const labels = { scored:"完成", partial:"部分样本", not_model:"序列特征不符", unscorable:"样本不足" };
@@ -90,7 +91,8 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
     } else {
       for (const attr of ["role","aria-label","aria-valuemax","aria-valuenow","aria-valuetext"]) tile.removeAttribute(attr);
     }
-    if (sample?.error) tile.append(node("small","fp-error",sample.error));
+    if (sample?.error) tile.append(errorTrigger(node,"fp-error",sample.error,
+      [sample.error,sample.detail].filter(Boolean).join("\n\n")));
   }
   function resultCard(config, info, nextOnly) {
     const item = node("article","fp-card");

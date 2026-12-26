@@ -326,6 +326,16 @@ body .results-footnote { margin: 8px 0 0; padding: 0; font-size: 11px; line-heig
 :is(.results,.detail-verdict) .verdict { gap:4px; padding:3px 7px; min-height:22px; font-size:11px; }
 :is(.results,.detail-verdict) .verdict > .icon { width:12px; height:12px; }
 .results .row-verdict:empty { display:none; }
+.error-trigger { border:0; font-family:inherit; }
+.error-trigger:is(:hover,:focus-visible,[aria-expanded="true"]) { text-decoration:underline; text-underline-offset:3px; }
+.error-trigger:is(.fp-error,.tl-error) { display:block; max-width:100%; padding:0; background:none; text-align:left; font-size:11px; color:var(--error); overflow-wrap:anywhere; }
+.error-popover {
+  position:fixed; inset:auto; margin:0; width:max-content; max-width:min(440px,calc(100vw - 16px));
+  padding:10px 12px; overflow:auto; overscroll-behavior:contain; border:1px solid var(--line-strong);
+  border-radius:var(--radius-md); background:var(--surface); color:var(--ink); box-shadow:var(--tip-shadow);
+  font-size:12px; line-height:1.55;
+}
+.error-popover-message { margin-top:4px; white-space:pre-wrap; overflow-wrap:anywhere; }
 .results .row-actions { grid-area:actions; padding-left:7px; border-left:1px solid var(--line); gap:1px; }
 .results .row-actions .icon-button { width:25px; height:25px; padding:0; }
 .results .row-actions .icon { width:14px; height:14px; }

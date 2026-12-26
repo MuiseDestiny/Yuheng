@@ -21,6 +21,7 @@ const temperatures = [];
 let waitForBenchmark, waitForIntelligence;
 const intelligenceCalls = [];
 let pausedPin = "paused";
+let failureMessage;
 const transport = async (address, init) => {
   if (address.endsWith("/models")) return Response.json({ data: fixtures.map(id => ({id})) });
   if (address.endsWith("/v1/magpie/accounts?models=1")) return Response.json({ data: [
@@ -29,6 +30,7 @@ const transport = async (address, init) => {
     {provider:"beta",kind:"key",pin:"beta",on:true,label:"研究组",models:["claude-example"]},
   ]});
   const body = JSON.parse(init.body);
+  if (failureMessage) return Response.json({error:{message:failureMessage}},{status:404});
   if (!body.stream) return Response.json({ error: { message: "Mock unavailable" } }, { status: 401 });
   const prompt = body.input ?? body.messages?.[0].content;
   if (typeof prompt === "string" && /^(将 |有 |[0-9]+×|一台机器|初始数字串|给定 )/.test(prompt)) {
@@ -2151,6 +2153,29 @@ try {
   await page.keyboard.press("Escape");
   await progressRow.getByText("未答 4",{exact:true}).waitFor();
   assert.equal(await progressRow.locator(".iq-grade").textContent(),"未完成");
+  failureMessage = "模型未在该账号下启用。请核对模型权限。 " + "检查网关路由。".repeat(25);
+  const errorDetails = $("#testErrorDetails:popover-open");
+  await $("label[for=modeFingerprint]").click();
+  await $("#fingerprintStart:enabled").click();
+  const sampleError = $(".fp-error").first();
+  await sampleError.hover();
+  await errorDetails.waitFor();
+  assert.equal(await errorDetails.locator(".error-popover-message").textContent(),"网关返回 HTTP 404\n\n" + failureMessage);
+  assert.ok(await errorDetails.evaluate(el=>{
+    const rect = el.getBoundingClientRect();
+    return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight;
+  }));
+  await screenshot("fingerprint-error-details");
+  await page.keyboard.press("Escape");
+  await errorDetails.waitFor({state:"hidden"});
+  await $("label[for=modeCandy]").click();
+  await $("#startTest:enabled").click();
+  const resultError = $(".row-verdict .error-trigger").first();
+  await resultError.press("Enter");
+  await errorDetails.waitFor();
+  assert.match(await errorDetails.textContent(),/HTTP 404: 模型未在该账号下启用/);
+  await page.keyboard.press("Escape");
+  await errorDetails.waitFor({state:"hidden"});
   assert.ok(errors.length<=1 && errors.every(text=>text.includes("403")),JSON.stringify(errors));
   console.log("UI smoke passed");
 } catch(e) {

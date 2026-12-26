@@ -289,7 +289,17 @@ export function createService({ port, uiDir, stateDir, downloads, requester, mar
       let input = audit ? configs[0] : { ...body, configs };
       const validated = audit ? [{ ...validateAuditConfig(input), id:input.id }]
         : validateCompareInput(fingerprint ? {prompt:BENCHMARKS[0].prompt,configs} : input).configs;
-      if (fingerprint) input = { configs:validated };
+      if (fingerprint) {
+        const pins = [...routes.values()].map(route=>route.pin).filter(Boolean);
+        input = { configs:validated, sanitizeError(message) {
+          for (const pin of new Set(pins.flatMap(pin=>[pin,encodeURIComponent(pin)]))) {
+            message = message.replaceAll(pin,"[已隐藏]");
+          }
+          return redact(message)
+            .replace(/\b(?:x-api-key|api[_ -]?key|x-magpie-account)\s*["']?\s*[:=]\s*["']?[^\s"',;]+/gi,"[已隐藏]")
+            .slice(0,4096);
+        } };
+      }
       const kind = audit ? "audit" : fingerprint ? "fingerprint" : task === SVG_BENCHMARK ? "pelican" : "candy";
       const history = await timeline.begin(kind, validated, body, routes);
       const run = audit ? (input,emit,request,signal) => {

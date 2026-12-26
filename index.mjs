@@ -4097,6 +4097,18 @@ async function openBank() {
   const detector = await loadDetector({ source: fileURLToPath(source) });
   return { detector, info };
 }
+function errorMessage2(data) {
+  for (const value of [
+    data?.error?.message,
+    data?.response?.error?.message,
+    data?.message,
+    data?.response?.incomplete_details?.reason,
+    data?.incomplete_details?.reason
+  ]) {
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return "";
+}
 async function sample(config, challenge, request, signal, progress) {
   const protocols = config.wire === "auto" ? ["responses", "chat-completions"] : [config.wire];
   for (const wire of protocols) {
@@ -4106,7 +4118,7 @@ async function sample(config, challenge, request, signal, progress) {
     const body = payload.body;
     if (wire === "responses") body.max_output_tokens = 8192;
     else body.max_tokens = 8192;
-    let text3 = "", last = 0, ended = false, failed = false;
+    let text3 = "", last = 0, ended = false, failed = false, detail = "";
     const stream = createProviderStreamAccumulator(wire);
     const response = await request(providerEndpoint(config, wire), {
       method: "POST",
@@ -4118,7 +4130,10 @@ async function sample(config, challenge, request, signal, progress) {
       stream: true,
       retainStreamData: false,
       onStreamEvent(event) {
-        if (event.error || ["error", "response.failed", "response.incomplete"].includes(event.type)) failed = true;
+        if (event.error || ["error", "response.failed", "response.incomplete"].includes(event.type)) {
+          failed = true;
+          detail ||= errorMessage2(event);
+        }
         if (event.type === "response.completed" || event.type === "message_stop" || event.choices?.[0]?.finish_reason === "stop") ended = true;
         text3 += stream.push(event).textDelta || "";
         if (performance.now() - last > 180) {
@@ -4129,11 +4144,12 @@ async function sample(config, challenge, request, signal, progress) {
     });
     if (!response.ok) {
       if (protocols.length === 2 && wire === "responses" && [404, 405].includes(response.status)) continue;
-      return { error: `\u7F51\u5173\u8FD4\u56DE HTTP ${response.status}`, wire };
+      const plainText = response.headers?.get("content-type")?.includes("text/plain") && !response.json ? response.text?.trim() : "";
+      return { error: `\u7F51\u5173\u8FD4\u56DE HTTP ${response.status}`, detail: errorMessage2(response.json) || detail || plainText, wire };
     }
-    if (response.streamed && (!ended || failed)) return { error: "\u8F93\u51FA\u6D41\u672A\u5B8C\u6574\u7ED3\u675F", wire };
+    if (response.streamed && (!ended || failed)) return { error: "\u8F93\u51FA\u6D41\u672A\u5B8C\u6574\u7ED3\u675F", detail, wire };
     const data = response.json;
-    if (!response.streamed && (data?.error || ["failed", "incomplete"].includes(data?.status) || data?.choices?.[0]?.finish_reason === "length" || data?.stop_reason === "max_tokens")) return { error: "\u8F93\u51FA\u672A\u5B8C\u6210", wire };
+    if (!response.streamed && (data?.error || ["failed", "incomplete"].includes(data?.status) || data?.choices?.[0]?.finish_reason === "length" || data?.stop_reason === "max_tokens")) return { error: "\u8F93\u51FA\u672A\u5B8C\u6210", detail: errorMessage2(data), wire };
     const result = response.streamed ? stream.finish() : parseProviderResponse(data, wire);
     return {
       wire,
@@ -4144,7 +4160,7 @@ async function sample(config, challenge, request, signal, progress) {
     };
   }
 }
-async function evaluate(config, challenges, detector, request, emit, signal) {
+async function evaluate(config, challenges, detector, request, emit, signal, sanitizeError) {
   const id = config.id;
   const started = performance.now();
   const collected = await Promise.all(challenges.map(async (challenge, index) => {
@@ -4164,7 +4180,15 @@ async function evaluate(config, challenges, detector, request, emit, signal) {
     const error = result2.error || (count2 < Math.ceil(expected * 0.55) ? "\u6709\u6548\u6570\u5B57\u4E0D\u8DB3" : "");
     report(count2, error ? "failed" : "done");
     return {
-      stats: { expected, count: count2, error, wire: result2.wire, ms: result2.ms, tokens: result2.tokens },
+      stats: {
+        expected,
+        count: count2,
+        error,
+        detail: result2.detail ? sanitizeError(result2.detail) : void 0,
+        wire: result2.wire,
+        ms: result2.ms,
+        tokens: result2.tokens
+      },
       output: error ? null : { text: result2.text, expected_count: expected }
     };
   }));
@@ -4192,7 +4216,7 @@ async function evaluate(config, challenges, detector, request, emit, signal) {
   };
   emit({ type: "rating", result });
 }
-async function runFingerprint({ configs }, emit, request, signal) {
+async function runFingerprint({ configs, sanitizeError }, emit, request, signal) {
   loading ??= openBank().catch((error) => {
     loading = null;
     throw error;
@@ -4203,7 +4227,7 @@ async function runFingerprint({ configs }, emit, request, signal) {
   signal.throwIfAborted();
   const challenges = generateChallenges2(3);
   emit({ type: "start", total: configs.length, count: info.count, date: info.date });
-  await Promise.all(configs.map((config) => evaluate(config, challenges, detector, request, emit, signal)));
+  await Promise.all(configs.map((config) => evaluate(config, challenges, detector, request, emit, signal, sanitizeError)));
   signal.throwIfAborted();
   emit({ type: "complete" });
 }
@@ -5056,7 +5080,7 @@ function comparison(result, task, conversation) {
 }
 function fingerprint(result) {
   const candidates = (result.candidates || []).map(({ name, model, probability }) => ({ name, model, probability }));
-  const samples = (result.samples || []).map(({ expected, count: count2, error, ms }) => ({ expected, count: count2, error, ms }));
+  const samples = (result.samples || []).map(({ expected, count: count2, error, detail, ms }) => ({ expected, count: count2, error, detail, ms }));
   const counts = result.samples?.map((sample2) => sample2.tokens);
   const usage = counts?.length === 3 && counts.every((n) => Number.isSafeInteger(n) && n > 0) ? { totalTokens: counts.reduce((sum, n) => sum + n, 0) } : void 0;
   return {
@@ -5666,7 +5690,15 @@ function createService({ port: port2, uiDir, stateDir, downloads, requester, mar
       }
       let input = audit ? configs[0] : { ...body, configs };
       const validated = audit ? [{ ...validateAuditConfig(input), id: input.id }] : validateCompareInput(fingerprint2 ? { prompt: BENCHMARKS[0].prompt, configs } : input).configs;
-      if (fingerprint2) input = { configs: validated };
+      if (fingerprint2) {
+        const pins2 = [...routes.values()].map((route) => route.pin).filter(Boolean);
+        input = { configs: validated, sanitizeError(message2) {
+          for (const pin of new Set(pins2.flatMap((pin2) => [pin2, encodeURIComponent(pin2)]))) {
+            message2 = message2.replaceAll(pin, "[\u5DF2\u9690\u85CF]");
+          }
+          return redact(message2).replace(/\b(?:x-api-key|api[_ -]?key|x-magpie-account)\s*["']?\s*[:=]\s*["']?[^\s"',;]+/gi, "[\u5DF2\u9690\u85CF]").slice(0, 4096);
+        } };
+      }
       const kind = audit ? "audit" : fingerprint2 ? "fingerprint" : task === SVG_BENCHMARK ? "pelican" : "candy";
       const history = await timeline.begin(kind, validated, body, routes);
       const run = audit ? (input2, emit, request2, signal) => {

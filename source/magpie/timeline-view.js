@@ -8,6 +8,7 @@ import { outputSpeed } from "./speed.js";
 import { gatewayReport } from "./audit.js";
 import { animateDisclosure } from "./disclosure.js";
 import { keepWorkspacePosition } from "./workspace-scroll.js";
+import { errorTrigger } from "./error-popover.js";
 
 const modes = {
   intelligence:["智力测试","brain-circuit"],
@@ -144,7 +145,8 @@ export function mountTimeline(workspace, { platform, node, icon, drawingPreview,
       item.samples.forEach((s,i)=>{
         const tile = node("div");
         tile.append(node("small","","采样 " + (i+1) + (s.state==="running" ? " · 中断" : "")),
-          node("span",s.error ? "tl-error" : "",s.error || s.count + " / " + s.expected));
+          s.error ? errorTrigger(node,"tl-error",s.error,[s.error,s.detail].filter(Boolean).join("\n\n"))
+            : node("span","",s.count + " / " + s.expected));
         samples.append(tile);
       });
       block.append(samples);
