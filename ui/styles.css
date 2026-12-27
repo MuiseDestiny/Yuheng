@@ -1,8 +1,4 @@
 /* APICheck - compact Nova-inspired workbench; local components and Lucide assets. */
-@font-face { font-family: "DM Sans"; src: url("/vendor/fonts/dm-sans-400.ttf") format("truetype"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "DM Sans"; src: url("/vendor/fonts/dm-sans-600.ttf") format("truetype"); font-weight: 600; font-display: swap; }
-@font-face { font-family: "DM Sans"; src: url("/vendor/fonts/dm-sans-700.ttf") format("truetype"); font-weight: 700; font-display: swap; }
-@font-face { font-family: "JetBrains Mono"; src: url("/vendor/fonts/jetbrains-mono-400.ttf") format("truetype"); font-weight: 400; font-display: swap; }
 
 @property --score { syntax: "<number>"; inherits: false; initial-value: 0; }
 
