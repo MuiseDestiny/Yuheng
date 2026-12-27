@@ -239,14 +239,19 @@ export function mount({ ui, icon, node, svgNode, platform, rankings, configs, sh
   const reload = document.getElementById("refresh");
   const intelligence = intelligenceView({ui, icon, node, svgNode, platform, configs, selectedIds, showToast, update});
   const fingerprint = fingerprintView({ui, icon, node, platform, configs, selectedIds, showToast, update});
-  const modes = [...modeSwitch.querySelectorAll('input[name="mode"]')];
+  const modes = [
+    [ui.modePelican, () => busy(ui.modePelican)],
+    [ui.modeCandy, () => busy(ui.modeCandy)],
+    [ui.modeIntelligence, intelligence.busy],
+    [fingerprint.radio, fingerprint.busy],
+  ];
   const indicator = node("span", "mode-indicator");
   indicator.setAttribute("aria-hidden","true");
   modeSwitch.append(indicator);
   reload.append(icon("rotate-ccw"));
   let refreshing = false;
   reload.addEventListener("click", async () => {
-    if (refreshing || busy() || fingerprint.busy() || intelligence.busy()) return;
+    if (refreshing) return;
     refreshing = true;
     reload.setAttribute("aria-busy","true");
     update();
@@ -326,19 +331,24 @@ export function mount({ ui, icon, node, svgNode, platform, rankings, configs, sh
     if (!missing.hidden) missing.textContent = selectedOnly && !picked ? "暂无已选模型，请在「全部」中勾选。" : "没有匹配的模型";
   }
   function update() {
-    const running = busy() || fingerprint.busy() || intelligence.busy();
-    reload.disabled = refreshing || running;
-    for (const radio of modes) radio.disabled = running && !radio.checked;
+    reload.disabled = refreshing;
+    let anyRunning = false;
     // WebKit can keep stale :has(:checked) styling on a radio's parent.
-    for (const [index, input] of modes.entries()) {
-      input.closest(".mode-option").classList.toggle("is-current", input.checked);
+    for (const [index, [input, isRunning]] of modes.entries()) {
+      const active = isRunning();
+      anyRunning ||= active;
+      const tab = input.closest(".mode-option");
+      tab.classList.toggle("is-current", input.checked);
+      tab.classList.toggle("is-running", active);
+      if (active) input.setAttribute("aria-description","测试进行中");
+      else input.removeAttribute("aria-description");
       if (input.checked && indicator.style.getPropertyValue("--mode-index") !== String(index)) {
         indicator.classList.toggle("no-motion", !document.hasFocus());
         indicator.style.setProperty("--mode-index", String(index));
       }
     }
-    updatePrompt(running);
-    sidebar.dataset.running = String(running);
+    updatePrompt(busy());
+    sidebar.dataset.running = String(anyRunning);
     for (const row of ui.modelsList.querySelectorAll(".model-choice")) {
       const input = row.querySelector("input");
       const id = row.dataset.configId;
@@ -398,5 +408,5 @@ export function mount({ ui, icon, node, svgNode, platform, rankings, configs, sh
   update();
   document.body.classList.add("ready");
   document.getElementById("loading").remove();
-  return {openDrawing,updateDrawing,rememberDeselection:selectionUndo.rememberDeselection,settings};
+  return {openDrawing,updateDrawing,rememberDeselection:selectionUndo.rememberDeselection,settings,update};
 }

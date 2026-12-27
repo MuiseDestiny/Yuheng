@@ -102,7 +102,10 @@ button.primary-button:not([data-stopping="true"]):hover:not(:disabled) { transfo
 .plugin-bar .mode-text strong { font-size: 12px; font-weight: 500; white-space: nowrap; }
 .plugin-bar .mode-option:hover, .plugin-bar .mode-option.is-current { border-color: transparent; background: transparent; box-shadow: none; }
 .plugin-bar .mode-option.is-current strong { font-weight: 600; }
-.plugin-bar .mode-option:has(input:disabled) { opacity: .55; cursor: default; }
+.plugin-bar .mode-option.is-running:not(.is-current)::after {
+  content: ""; position: absolute; top: 2px; right: 2px; width: 5px; height: 5px;
+  border-radius: 50%; background: var(--link); pointer-events: none;
+}
 .plugin-bar .mode-option .mode-icon { display: inline-flex; height: 14px; width: 14px; border: 0; background: none; color: inherit; }
 .plugin-bar .mode-option.is-current .mode-icon { background: transparent; color: var(--link); }
 .mode-icon .icon, .plugin-bar .icon, .subtle-button .icon { width: 14px; height: 14px; }

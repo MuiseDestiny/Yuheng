@@ -17668,11 +17668,12 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
   view.append(intro, status, list);
   ui2.compareView.after(view);
   const saved = JSON.parse(platform2.local.getItem(key) || "{}");
-  const running = /* @__PURE__ */ new Map();
+  const controllers = /* @__PURE__ */ new Set();
+  const batch = /* @__PURE__ */ new Map();
   const cards = /* @__PURE__ */ new Map();
   const expanded = /* @__PURE__ */ new Set();
-  const batch = /* @__PURE__ */ new Map();
-  let reference, loadingReference, controller, lastView, initialSelection;
+  let reference, loadingReference, lastView, initialSelection;
+  const busy = () => controllers.size > 0;
   const chosen = () => configs2().filter((c) => selectedIds().has(c.id));
   function paintSample(tile, index, sample, finished) {
     const failed = sample?.error || sample?.state === "failed";
@@ -17712,7 +17713,7 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
     retry.setAttribute("aria-label", retry.title);
     retry.addEventListener("click", () => {
       const next = configs2().find((c) => c.id === config.id);
-      if (!controller && next) void run([next], retry);
+      if (next) void run([next], retry);
     });
     const identity = node2("div", "fp-identity");
     const mark2 = node2("span", "provider-icon");
@@ -17810,33 +17811,38 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
     restoreRanking?.();
   }
   function render3() {
-    if (!radio.checked) return;
     const targets = chosen();
-    const plan = controller ? [...batch.values()] : targets;
-    const paused = plan.filter((t) => platform2.accounts.get(t.id)?.enabled === false).length;
-    estimate.textContent = plan.length ? `${controller ? "\u672C\u8F6E " : ""}${plan.length} \u4E2A\u76EE\u6807 \xB7 \u8BA1\u5212 ${3 * plan.length} \u6B21\u91C7\u6837 \xB7 \u5C06\u6D88\u8017\u6A21\u578B\u989D\u5EA6${paused ? " \xB7 \u542B " + paused + " \u4E2A\u505C\u7528\u8D26\u53F7" : ""}` : "\u8BF7\u4ECE\u5DE6\u4FA7\u52FE\u9009\u6A21\u578B\u6216\u6307\u5B9A\u8D26\u53F7\u3002";
-    start.disabled = !controller && (!targets.length || !reference);
-    start.dataset.stopping = String(Boolean(controller));
-    start.replaceChildren(icon2(controller ? "square" : "fingerprint-pattern"), node2("span", "", controller ? "\u505C\u6B62\u68C0\u6D4B" : "\u5F00\u59CB\u68C0\u6D4B"));
+    const active = busy();
     const signature = JSON.stringify(targets.map((c) => [c.id, c.name, c.wire, c.reasoningEffort]));
-    if (lastView && lastView !== signature && !controller) {
+    if (lastView && lastView !== signature && !active) {
       batch.clear();
       status.textContent = "";
     }
     lastView = signature;
+    if (!radio.checked) return;
+    const plan = active ? [...batch.values()].map((entry) => entry.config) : targets;
+    const paused = plan.filter((t) => platform2.accounts.get(t.id)?.enabled === false).length;
+    estimate.textContent = plan.length ? `${active ? "\u672C\u8F6E " : ""}${plan.length} \u4E2A\u76EE\u6807 \xB7 \u8BA1\u5212 ${3 * plan.length} \u6B21\u91C7\u6837 \xB7 \u5C06\u6D88\u8017\u6A21\u578B\u989D\u5EA6${paused ? " \xB7 \u542B " + paused + " \u4E2A\u505C\u7528\u8D26\u53F7" : ""}` : "\u8BF7\u4ECE\u5DE6\u4FA7\u52FE\u9009\u6A21\u578B\u6216\u6307\u5B9A\u8D26\u53F7\u3002";
+    start.disabled = !active && (!targets.length || !reference);
+    start.dataset.stopping = String(active);
+    start.replaceChildren(icon2(active ? "square" : "fingerprint-pattern"), node2("span", "", active ? "\u505C\u6B62\u68C0\u6D4B" : "\u5F00\u59CB\u68C0\u6D4B"));
     const visible = configs2().filter((c) => selectedIds().has(c.id) || batch.has(c.id));
-    const visibleIds = new Set(visible.map((c) => c.id));
+    const available = new Set(visible.map((c) => c.id));
+    for (const { config } of batch.values()) {
+      if (!available.has(config.id)) visible.push(config);
+    }
     for (const [id, card] of cards) {
-      if (visibleIds.has(id)) continue;
+      if (available.has(id) || batch.has(id)) continue;
       card.item.remove();
       cards.delete(id);
     }
     for (const [index, current] of visible.entries()) {
       const { id } = current;
-      const config = batch.get(id) || current;
-      const result = running.get(id) || saved[id];
+      const entry = batch.get(id);
+      const config = entry?.config || current;
+      const result = entry?.progress || saved[id];
       const info2 = targetInfo(config, platform2);
-      const nextOnly = Boolean(controller && !batch.has(id) && !initialSelection.has(id));
+      const nextOnly = active && !batch.has(id) && !initialSelection.has(id);
       const headerKey = JSON.stringify([config.name, info2, nextOnly, reference?.date]);
       let card = cards.get(id);
       if (card?.headerKey !== headerKey) {
@@ -17848,28 +17854,40 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
       if (card.result !== result || !card.item.isConnected) renderResult(card, id, result);
       renderProviderMark(card.mark, info2, platform2, node2, icon2);
       renderTargetSource(card.source, info2);
-      card.retry.disabled = Boolean(controller || !reference);
+      card.retry.disabled = Boolean(entry?.progress) || !reference || !available.has(id);
       const at = list.children[index];
       if (at !== card.item) list.insertBefore(card.item, at || null);
     }
   }
+  function updateStatus() {
+    const entries = [...batch.values()];
+    const completed = entries.filter((entry) => entry.result);
+    const interrupted = entries.filter((entry) => entry.error);
+    if (busy()) {
+      status.textContent = `\u6B63\u5728\u68C0\u6D4B \xB7 \u5DF2\u5B8C\u6210 ${completed.length} / ${batch.size} \u4E2A\u76EE\u6807` + (interrupted.length ? ` \xB7 ${interrupted.length} \u4E2A\u4E2D\u65AD` : "");
+    } else if (interrupted.length) {
+      status.textContent = "\u68C0\u6D4B\u4E2D\u65AD \xB7 " + interrupted[0].error;
+    } else if (completed.length < batch.size) {
+      status.textContent = "\u5DF2\u505C\u6B62 \xB7 \u672A\u5B8C\u6210\u7684\u76EE\u6807\u4FDD\u7559\u4E0A\u4E00\u6B21\u7ED3\u679C";
+    } else {
+      const scored = completed.filter((entry) => entry.result.candidates?.length).length;
+      status.textContent = `\u672C\u8F6E\u5DF2\u7ED3\u675F \xB7 ${scored} / ${batch.size} \u4E2A\u76EE\u6807\u83B7\u5F97\u6392\u540D`;
+    }
+  }
   async function run(targets, retry) {
-    if (controller) {
-      controller.abort();
-      return;
-    }
-    if (!targets.length || !reference) return;
+    if (!targets.length || !reference || targets.some((c) => batch.get(c.id)?.progress)) return;
     const retryTop = retry?.getBoundingClientRect().top;
-    controller = new AbortController();
-    const { signal } = controller;
-    initialSelection = new Set(selectedIds());
-    batch.clear();
-    for (const config of targets) {
-      batch.set(config.id, config);
-      running.set(config.id, { samples: [] });
+    if (!busy()) {
+      initialSelection = new Set(selectedIds());
+      batch.clear();
     }
+    const controller = new AbortController();
+    const { signal } = controller;
+    controllers.add(controller);
+    const pending = new Map(targets.map((config) => [config.id, { config, progress: { samples: [] } }]));
+    for (const [id, entry] of pending) batch.set(id, entry);
     try {
-      status.textContent = "\u6B63\u5728\u51C6\u5907\u91C7\u6837\u2026";
+      updateStatus();
       update();
       if (retry) {
         const button = cards.get(targets[0].id).retry;
@@ -17884,43 +17902,48 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
       });
       await readComparisonStream(response, (event) => {
         if (event.type === "start") platform2.refreshRankings();
-        if (event.type === "sample" && running.has(event.id)) {
+        if (event.type === "sample" && pending.has(event.id)) {
           const { index, count: count3, expected, state } = event;
           const sample = { count: count3, expected, state };
-          running.get(event.id).samples[index] = sample;
+          pending.get(event.id).progress.samples[index] = sample;
           const tile = cards.get(event.id)?.tiles?.[index];
           if (tile) paintSample(tile, index, sample);
-        } else if (event.type === "rating" && running.has(event.result.id)) {
+        } else if (event.type === "rating" && pending.has(event.result.id)) {
           const { id } = event.result;
+          const entry = pending.get(id);
+          pending.delete(id);
           expanded.delete(id);
-          saved[id] = { ...event.result, bankDate: reference.date };
-          running.delete(id);
+          entry.progress = null;
+          entry.result = { ...event.result, bankDate: reference.date };
+          saved[id] = entry.result;
           const recent = Object.values(saved).sort((a, b2) => b2.at - a.at).slice(0, 64);
           platform2.local.setItem(key, JSON.stringify(Object.fromEntries(recent.map((r) => [r.id, r]))));
+          updateStatus();
           render3();
         }
-        const summary = `\u6B63\u5728\u68C0\u6D4B \xB7 \u5DF2\u5B8C\u6210 ${targets.length - running.size} / ${targets.length} \u4E2A\u76EE\u6807`;
-        if (status.textContent !== summary) status.textContent = summary;
       }, { signal });
-      if (!signal.aborted && running.size) throw new Error("\u7F3A\u5C11\u76EE\u6807\u7ED3\u679C");
-      if (!signal.aborted) {
-        const scored = targets.filter((c) => saved[c.id]?.candidates?.length).length;
-        status.textContent = `\u672C\u8F6E\u5DF2\u7ED3\u675F \xB7 ${scored} / ${targets.length} \u4E2A\u76EE\u6807\u83B7\u5F97\u6392\u540D`;
-      }
+      if (!signal.aborted && pending.size) throw new Error("\u7F3A\u5C11\u76EE\u6807\u7ED3\u679C");
     } catch (error) {
       if (!signal.aborted) {
-        status.textContent = "\u68C0\u6D4B\u4E2D\u65AD \xB7 " + error.message;
-        showToast2(status.textContent);
+        for (const entry of pending.values()) entry.error = error.message;
+        if (radio.checked) showToast2("\u68C0\u6D4B\u4E2D\u65AD \xB7 " + error.message);
       }
     } finally {
+      for (const entry of pending.values()) entry.progress = null;
+      controllers.delete(controller);
+      updateStatus();
       platform2.refreshTimeline();
-      if (signal.aborted) status.textContent = "\u5DF2\u505C\u6B62 \xB7 \u672A\u5B8C\u6210\u7684\u76EE\u6807\u4FDD\u7559\u4E0A\u4E00\u6B21\u7ED3\u679C";
-      running.clear();
-      controller = null;
       update();
     }
   }
-  start.addEventListener("click", () => void run(chosen()));
+  function stop() {
+    for (const controller of controllers) controller.abort();
+  }
+  start.addEventListener("click", () => {
+    if (busy()) stop();
+    else void run(chosen());
+  });
+  window.addEventListener("pagehide", stop);
   async function loadReference() {
     if (reference || loadingReference) return;
     loadingReference = true;
@@ -17953,13 +17976,13 @@ function fingerprintView({ ui: ui2, platform: platform2, configs: configs2, sele
   });
   document.addEventListener("keydown", (event) => {
     if (!radio.checked || event.isComposing || document.querySelector("dialog[open]")) return;
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey) || event.key === "Escape" && controller) {
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey) || event.key === "Escape" && busy()) {
       event.preventDefault();
       event.stopImmediatePropagation();
       start.click();
     }
   }, true);
-  return { render: render3, radio, busy: () => Boolean(controller) };
+  return { render: render3, radio, busy };
 }
 
 // magpie/intelligence.js
@@ -18162,7 +18185,7 @@ function intelligenceView({ ui: ui2, node: node2, svgNode: svgNode2, icon: icon2
       output.replaceChildren(empty);
     }
   }
-  function comparison(run, active = false) {
+  function comparison2(run, active = false) {
     const panel2 = node2("article", "iq-panel iq-comparison");
     const head = node2("div", "iq-head");
     const questions = run.questions;
@@ -18378,7 +18401,7 @@ function intelligenceView({ ui: ui2, node: node2, svgNode: svgNode2, icon: icon2
         if (event.type === "start") {
           const items = targets.map(({ id, model, name }) => ({ id, model, name, account: id.startsWith("acct-") ? id : void 0, answers: [] }));
           test = { id: event.runId, at: Date.now(), questions: event.questions, targets: items };
-          current = comparison(test, true);
+          current = comparison2(test, true);
           output.replaceChildren(current.panel);
           platform2.refreshRankings();
         } else if (event.type === "answer") {
@@ -18415,7 +18438,7 @@ function intelligenceView({ ui: ui2, node: node2, svgNode: svgNode2, icon: icon2
       const total2 = saved.questions.length * saved.targets.length;
       const outcome2 = saved.stopped ? "\u5DF2\u505C\u6B62" : saved.interrupted || saved.error ? "\u5DF2\u4E2D\u65AD" : "\u5DF2\u7ED3\u675F";
       status.textContent = "\u6700\u8FD1\u4E00\u6B21 \xB7 " + new Date(saved.at).toLocaleString("zh-CN") + " \xB7 " + outcome2 + " \xB7 \u5DF2\u4FDD\u5B58 " + received + " / " + total2 + " \u9053\u4F5C\u7B54";
-      output.replaceChildren(comparison(saved).panel);
+      output.replaceChildren(comparison2(saved).panel);
     } catch (error) {
       if (!test && !controller) status.textContent = "\u6700\u8FD1\u4E00\u6B21\u6D4B\u8BD5\u8BFB\u53D6\u5931\u8D25 \xB7 " + error.message;
     }
@@ -18438,7 +18461,7 @@ function intelligenceView({ ui: ui2, node: node2, svgNode: svgNode2, icon: icon2
     }
   }, true);
   window.addEventListener("pagehide", () => controller?.abort());
-  return { render: render3, restore, busy: () => Boolean(controller), history: (run) => comparison(run).panel };
+  return { render: render3, restore, busy: () => Boolean(controller), history: (run) => comparison2(run).panel };
 }
 
 // public/audit-view.js
@@ -19719,14 +19742,19 @@ function mount2({ ui: ui2, icon: icon2, node: node2, svgNode: svgNode2, platform
   const reload = document.getElementById("refresh");
   const intelligence = intelligenceView({ ui: ui2, icon: icon2, node: node2, svgNode: svgNode2, platform: platform2, configs: configs2, selectedIds, showToast: showToast2, update });
   const fingerprint = fingerprintView({ ui: ui2, icon: icon2, node: node2, platform: platform2, configs: configs2, selectedIds, showToast: showToast2, update });
-  const modes2 = [...modeSwitch.querySelectorAll('input[name="mode"]')];
+  const modes2 = [
+    [ui2.modePelican, () => busy(ui2.modePelican)],
+    [ui2.modeCandy, () => busy(ui2.modeCandy)],
+    [ui2.modeIntelligence, intelligence.busy],
+    [fingerprint.radio, fingerprint.busy]
+  ];
   const indicator = node2("span", "mode-indicator");
   indicator.setAttribute("aria-hidden", "true");
   modeSwitch.append(indicator);
   reload.append(icon2("rotate-ccw"));
   let refreshing = false;
   reload.addEventListener("click", async () => {
-    if (refreshing || busy() || fingerprint.busy() || intelligence.busy()) return;
+    if (refreshing) return;
     refreshing = true;
     reload.setAttribute("aria-busy", "true");
     update();
@@ -19807,18 +19835,23 @@ function mount2({ ui: ui2, icon: icon2, node: node2, svgNode: svgNode2, platform
     if (!missing.hidden) missing.textContent = selectedOnly && !picked ? "\u6682\u65E0\u5DF2\u9009\u6A21\u578B\uFF0C\u8BF7\u5728\u300C\u5168\u90E8\u300D\u4E2D\u52FE\u9009\u3002" : "\u6CA1\u6709\u5339\u914D\u7684\u6A21\u578B";
   }
   function update() {
-    const running = busy() || fingerprint.busy() || intelligence.busy();
-    reload.disabled = refreshing || running;
-    for (const radio of modes2) radio.disabled = running && !radio.checked;
-    for (const [index, input] of modes2.entries()) {
-      input.closest(".mode-option").classList.toggle("is-current", input.checked);
+    reload.disabled = refreshing;
+    let anyRunning = false;
+    for (const [index, [input, isRunning]] of modes2.entries()) {
+      const active = isRunning();
+      anyRunning ||= active;
+      const tab = input.closest(".mode-option");
+      tab.classList.toggle("is-current", input.checked);
+      tab.classList.toggle("is-running", active);
+      if (active) input.setAttribute("aria-description", "\u6D4B\u8BD5\u8FDB\u884C\u4E2D");
+      else input.removeAttribute("aria-description");
       if (input.checked && indicator.style.getPropertyValue("--mode-index") !== String(index)) {
         indicator.classList.toggle("no-motion", !document.hasFocus());
         indicator.style.setProperty("--mode-index", String(index));
       }
     }
-    updatePrompt(running);
-    sidebar.dataset.running = String(running);
+    updatePrompt(busy());
+    sidebar.dataset.running = String(anyRunning);
     for (const row of ui2.modelsList.querySelectorAll(".model-choice")) {
       const input = row.querySelector("input");
       const id = row.dataset.configId;
@@ -19884,7 +19917,7 @@ function mount2({ ui: ui2, icon: icon2, node: node2, svgNode: svgNode2, platform
   update();
   document.body.classList.add("ready");
   document.getElementById("loading").remove();
-  return { openDrawing: openDrawing2, updateDrawing: updateDrawing2, rememberDeselection: selectionUndo.rememberDeselection, settings: settings2 };
+  return { openDrawing: openDrawing2, updateDrawing: updateDrawing2, rememberDeselection: selectionUndo.rememberDeselection, settings: settings2, update };
 }
 
 // magpie/ranking-view.js
@@ -20402,7 +20435,6 @@ var resultsPrompt = BENCHMARK2.prompt;
 var measurements = normalizeMeasurements(storage.read(KEYS.measurements));
 var savedExperimentId = storage.read(KEYS.experiment);
 var latestExperimentId = typeof savedExperimentId === "string" && /^[a-zA-Z0-9-]{1,100}$/.test(savedExperimentId) ? savedExperimentId : measurements.entries.at(-1)?.experimentId || null;
-var experiment = null;
 var editingId = null;
 var detailId = null;
 var svgDetailId = null;
@@ -20411,16 +20443,28 @@ var importGeneration = 0;
 var saveTimer = null;
 var clockTimer = null;
 var toastTimer = null;
-var activeRuns = createRunCoordinator();
+var benchmarkViews = new Map(BENCHMARKS2.map((task) => [task, {
+  runs: createRunCoordinator(),
+  targets: /* @__PURE__ */ new Map(),
+  freshHistory: /* @__PURE__ */ new Map(),
+  results: [],
+  latestExperimentId: null,
+  configs: /* @__PURE__ */ new Set()
+}]));
+var comparison = benchmarkViews.get(BENCHMARK2);
+function clearIdleTargets() {
+  for (const view of benchmarkViews.values()) {
+    if (!view.runs.hasActive()) view.targets.clear();
+  }
+}
 var rowElements = /* @__PURE__ */ new Map();
 var dialogOpeners = /* @__PURE__ */ new Map();
 var historyCells = /* @__PURE__ */ new WeakMap();
-var freshHistory = /* @__PURE__ */ new Map();
 var historyTipAnchor = null;
 var historyTipTimer = null;
 var historyPointer = "mouse";
 function isTesting() {
-  return Boolean(experiment || activeRuns.hasActive());
+  return comparison.runs.hasActive();
 }
 function formatMoney(value) {
   if (!Number.isFinite(value)) return "\u2014";
@@ -20435,9 +20479,9 @@ function formatCount(value) {
 function formatPercent(value) {
   return Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : "\u2014";
 }
-function recordMeasurement(result, config) {
-  if (BENCHMARK2.custom) return;
-  const entry = createMeasurement(result, config, { prompt: resultsPrompt });
+function recordMeasurement(result, config, task) {
+  if (task.custom) return;
+  const entry = createMeasurement(result, config, { prompt: task.prompt });
   if (!entry) return;
   measurements = appendMeasurement(measurements, entry);
   if (!storage.set(KEYS.measurements, measurements)) showToast("\u7528\u91CF\u8BB0\u5F55\u672A\u80FD\u4FDD\u5B58\uFF0C\u8BF7\u68C0\u67E5\u6D4F\u89C8\u5668\u5B58\u50A8\u7A7A\u95F4");
@@ -20498,6 +20542,7 @@ function openDialog(dialog, focus = null) {
 function saveConfigs(next) {
   if (!storage.set(KEYS.configs, next)) throw new Error("\u6D4F\u89C8\u5668\u65E0\u6CD5\u4FDD\u5B58\u914D\u7F6E\uFF0C\u8BF7\u68C0\u67E5\u5B58\u50A8\u6743\u9650\u6216\u5269\u4F59\u7A7A\u95F4");
   configs = next;
+  clearIdleTargets();
 }
 function saveSelection() {
   storage.set(KEYS.selection, [...selected]);
@@ -20548,6 +20593,7 @@ function toggleSelection(id, checked) {
   }
   if (checked) selected.add(id);
   else if (selected.delete(id)) rememberDeselection(id);
+  clearIdleTargets();
   rowForModel(id)?.classList.toggle("is-selected", checked);
   saveSelection();
   renderResults();
@@ -20606,15 +20652,15 @@ function verdictBadge(result) {
   badge.append(node("span", "", verdict.label));
   return badge;
 }
-function recordHistory(result, config) {
-  const entry = taskHistoryEntry(result, config, BENCHMARK2);
+function recordHistory(result, config, task) {
+  const entry = taskHistoryEntry(result, config, task);
   if (!entry) return;
   answerHistory = appendHistoryEntry(answerHistory, config.id, entry);
-  freshHistory.set(config.id, entry.at);
+  benchmarkViews.get(task).freshHistory.set(config.id, entry.at);
   storage.set(KEYS.history, answerHistory);
 }
 function historyFor(id) {
-  const config = configs.find((item) => item.id === id);
+  const config = comparison.targets.get(id) || configs.find((item) => item.id === id);
   const result = results.find((item) => item.id === id);
   return { config, entries: config ? entriesFor(answerHistory, config, { benchmark: BENCHMARK2.historyId, cacheProbe: result?.cacheProbe === true, conversation: result?.conversation === true }) : [] };
 }
@@ -20640,8 +20686,8 @@ function renderHistory(elements, result) {
   elements.historyKey = key2;
   const strip = elements.history;
   if (historyTipAnchor && strip.contains(historyTipAnchor)) hideHistoryTip();
-  const freshAt = freshHistory.get(result.id);
-  freshHistory.delete(result.id);
+  const freshAt = comparison.freshHistory.get(result.id);
+  comparison.freshHistory.delete(result.id);
   const cells = entries.slice(-(HISTORY_WINDOW - Number(running))).reverse().map((entry) => historyCell(entry, entry.at === freshAt));
   if (running) cells.unshift(historyCell({ state: "running" }));
   strip.replaceChildren(...cells);
@@ -20777,7 +20823,7 @@ function createSvgCard(result) {
   const modelId = node("span", "mono", result.model);
   const nameRow = node("div", "svg-result-name-row");
   nameRow.append(name, buttonIcon("rotate-ccw", `\u91CD\u65B0\u7ED8\u5236 ${result.name}`, (event) => {
-    void runTest(result.id, null, event.currentTarget);
+    void runTest(result.id, event.currentTarget);
   }, "svg-result-retry icon-button"));
   information.append(nameRow, rankings.drawingMeta(modelId));
   const providerIcon = node("span", "provider-icon");
@@ -20837,7 +20883,7 @@ function updateSvgCard(result, info) {
   card.copy.hidden = !issue?.copyPrompt;
   card.note.hidden = !card.status.textContent;
   card.openDetail.disabled = result.pending;
-  card.retry.disabled = Boolean(experiment || result.loading) || !configs.some((config) => config.id === result.id);
+  card.retry.disabled = retryDisabled(result);
   if (result.id === svgDetailId) refreshSvgDetail(result);
 }
 function isSvgComparable(id) {
@@ -20903,7 +20949,7 @@ function refreshSvgDetail(result = results.find((item) => item.id === svgDetailI
     return;
   }
   const config = configs.find((c) => c.id === result.id) || result;
-  const since = activeRuns.startedAtFor(result.id);
+  const since = comparison.runs.startedAtFor(result.id);
   const elapsed = result.loading && since ? Date.now() - since : result.totalMs;
   updateDrawing(result, config, elapsed);
 }
@@ -20945,7 +20991,7 @@ function createTestRow(result) {
   const actions = node("div", "row-actions");
   const detail = buttonIcon("arrow-up-right", `\u67E5\u770B ${result.name} \u7684\u5B8C\u6574\u56DE\u7B54`, () => openResult(result.id));
   const retry = buttonIcon("rotate-ccw", `\u91CD\u65B0\u6D4B\u8BD5 ${result.name}`, (event) => {
-    void runTest(result.id, null, event.currentTarget);
+    void runTest(result.id, event.currentTarget);
   });
   actions.append(detail, retry);
   const fields = arrangeResult(node, { row, model, name, answer, verdict, duration, firstToken, average, tokens, history, cost, actions });
@@ -20953,7 +20999,7 @@ function createTestRow(result) {
   return row;
 }
 function updateRowDuration(elements, result) {
-  const startedAt = activeRuns.startedAtFor(result.id);
+  const startedAt = comparison.runs.startedAtFor(result.id);
   const milliseconds = result.loading && startedAt ? Date.now() - startedAt : result.totalMs;
   elements.duration.textContent = result.pending ? "\u2014" : formatFirstTokenDelay(milliseconds);
   elements.duration.title = result.pending ? "\u5C1A\u672A\u8FD0\u884C" : `${Math.round(milliseconds || 0)} ms`;
@@ -21010,15 +21056,22 @@ function updateTestRow(result) {
   if (usage.cachedInputTokens === null) elements.tokens.title += "\uFF1B\u672A\u6536\u5230\u6709\u6548\u7F13\u5B58\u8BA1\u6570\uFF0C\u4E0D\u4EE3\u8868\u7F13\u5B58\u4E3A 0\u3002\u957F\u5BF9\u8BDD\u4E5F\u4E0D\u80FD\u5F3A\u5236\u4E0A\u6E38\u62A5\u544A\u3002";
   elements.cost.textContent = formatMoney(result.cost?.usd);
   elements.cost.title = Number.isFinite(result.cost?.usd) ? result.cost.complete ? "\u6309\u672C\u6B21\u8BF7\u6C42\u7684\u8BA1\u4EF7\u5FEB\u7167\u4F30\u7B97\uFF08USD\uFF09" : "\u57FA\u51C6\u4F30\u7B97\uFF1A\u7F13\u5B58\u7528\u91CF\u6216\u4EF7\u683C\u672A\u77E5\uFF0C\u6216\u672A\u8BA1 Claude \u7F13\u5B58\u5199\u5165\u52A0\u4EF7" : usage.inputTokens === null || usage.outputTokens === null ? "API \u672A\u8FD4\u56DE\u5B8C\u6574\u8F93\u5165 / \u8F93\u51FA\u7528\u91CF\uFF0C\u65E0\u6CD5\u4F30\u7B97\u8D39\u7528" : "\u672A\u8BBE\u7F6E\u8F93\u5165 / \u8F93\u51FA\u5355\u4EF7\uFF1A\u7F16\u8F91\u6A21\u578B \u2192 \u6A21\u578B\u8BA1\u4EF7\uFF1B\u8BBE\u7F6E\u540E\u91CD\u65B0\u6D4B\u8BD5";
-  elements.retry.disabled = Boolean(experiment || result.loading) || !configs.some((config2) => config2.id === result.id);
+  elements.retry.disabled = retryDisabled(result);
   elements.detail.disabled = Boolean(result.pending);
   renderHistory(elements, result);
   updateResultFields(elements, result, usage, cacheFraction, formatCount, formatPercent);
   updateSvgCard(result, info);
 }
+function retryDisabled(result) {
+  return result.loading || Boolean(comparison.runs.getSingle(result.id)) || !configs.some((config) => config.id === result.id);
+}
 function visibleResults() {
   const byId = new Map(results.map((result) => [result.id, result]));
-  const shown = (experiment?.targets ?? configs.filter((config) => selected.has(config.id) || byId.get(config.id)?.loading)).map((config) => byId.get(config.id) || {
+  const targets = new Map(configs.filter((c) => selected.has(c.id)).map((c) => [c.id, c]));
+  for (const [id, config] of comparison.targets) {
+    if (byId.has(id)) targets.set(id, config);
+  }
+  const shown = [...targets.values()].map((config) => byId.get(config.id) || {
     id: config.id,
     name: config.name,
     model: config.model,
@@ -21150,54 +21203,33 @@ function redactError(error, runConfigs = configs) {
   for (const config of runConfigs) if (config.apiKey) message2 = message2.split(config.apiKey).join("[API Key]");
   return message2.replace(/\bsk-[A-Za-z0-9._-]{8,}\b/g, "[API Key]").slice(0, 500);
 }
+function stopComparison(view) {
+  if (!view.runs.hasActive()) return;
+  for (const result of view === comparison ? results : view.results) {
+    if (!result.loading) continue;
+    const since = view.runs.startedAtFor(result.id);
+    if (since) result.totalMs = Math.max(result.totalMs, Date.now() - since);
+    Object.assign(result, settleInterruptedResult(result, "\u6D4B\u8BD5\u5DF2\u505C\u6B62"));
+  }
+  for (const run of view.runs.stopAll()) run.controller.abort();
+  if (view === comparison) renderResults();
+  else updateLayout();
+}
 function stopTests() {
-  experiment?.controller.abort();
-  experiment = null;
-  const runs = activeRuns.stopAll();
-  runs.forEach((run) => run.controller.abort());
-  results = results.map((result) => result.loading ? settleInterruptedResult({
-    ...result,
-    totalMs: Math.max(result.totalMs || 0, Date.now() - (runs.find((run) => run.kind === "single" && run.targetId === result.id)?.startedAt || runs.find((run) => run.kind === "batch")?.startedAt || Date.now()))
-  }, "\u6D4B\u8BD5\u5DF2\u505C\u6B62") : result);
+  stopComparison(comparison);
   saveResults();
-  renderResults();
   showToast("\u6D4B\u8BD5\u5DF2\u505C\u6B62\uFF0C\u6536\u5230\u7684\u56DE\u7B54\u5DF2\u4FDD\u7559");
 }
-async function startExperiment() {
-  if (isTesting()) {
-    stopTests();
-    return;
-  }
+async function runTest(targetId = null, retry) {
   if (ui.modelDialog.open || ui.batchDialog.open) return;
-  const chosen = configs.filter((config) => selected.has(config.id));
-  if (!chosen.length) {
-    showToast("\u8BF7\u5148\u9009\u62E9\u6D4B\u8BD5\u6A21\u578B");
-    return;
-  }
-  if (chosen.some((config) => !config.model || config.apiKey.length < 8)) {
-    showToast("\u8BF7\u8865\u9F50\u6240\u9009\u6A21\u578B\u7684 API Key \u548C\u6A21\u578B ID");
-    return;
-  }
-  const session = { id: crypto.randomUUID(), controller: new AbortController(), targets: chosen };
-  experiment = session;
-  try {
-    await runTest(null, session);
-  } finally {
-    if (experiment === session) {
-      experiment = null;
-      renderResults();
-    }
-  }
-}
-async function runTest(targetId = null, session = null, retry) {
-  if (ui.modelDialog.open || ui.batchDialog.open) return;
-  if (experiment && experiment !== session) return;
+  const task = BENCHMARK2;
+  const activeRuns = comparison.runs;
   if (!targetId && activeRuns.hasActive()) {
     stopTests();
     return;
   }
   if (targetId && results.find((result) => result.id === targetId)?.loading) return;
-  const runConfigs = session?.targets ?? configs.filter((config) => targetId ? config.id === targetId : selected.has(config.id));
+  const runConfigs = targetId ? configs.filter((config) => config.id === targetId) : configs.filter((config) => selected.has(config.id));
   if (!runConfigs.length) {
     showToast("\u8BF7\u5148\u9009\u62E9\u6D4B\u8BD5\u6A21\u578B");
     return;
@@ -21207,18 +21239,11 @@ async function runTest(targetId = null, session = null, retry) {
     return;
   }
   const controller = new AbortController();
-  const relayAbort = () => controller.abort();
-  session?.controller.signal.addEventListener("abort", relayAbort, { once: true });
-  if (session?.controller.signal.aborted) {
-    session.controller.signal.removeEventListener("abort", relayAbort);
-    return false;
-  }
   const run = targetId ? activeRuns.startSingle(targetId, controller) : activeRuns.startBatch(controller);
-  if (!run) {
-    session?.controller.signal.removeEventListener("abort", relayAbort);
-    return false;
-  }
-  const experimentId = session?.id || crypto.randomUUID();
+  if (!run) return;
+  if (!targetId) comparison.targets.clear();
+  for (const config of runConfigs) comparison.targets.set(config.id, config);
+  const experimentId = crypto.randomUUID();
   latestExperimentId = experimentId;
   storage.set(KEYS.experiment, experimentId);
   if (ui.notification.matches(":popover-open")) ui.notification.hidePopover();
@@ -21233,22 +21258,25 @@ async function runTest(targetId = null, session = null, retry) {
   saveResults();
   renderResults(retry);
   const ids = new Set(runConfigs.map((config) => config.id));
-  let streamComplete = false;
   const failPending = (message2) => {
-    results = results.map((result) => ids.has(result.id) && activeRuns.acceptsResult(run, result.id) && result.loading ? settleInterruptedResult({ ...result, totalMs: Date.now() - run.startedAt }, message2) : result);
+    for (const result of replacements) {
+      if (!result.loading || !activeRuns.acceptsResult(run, result.id)) continue;
+      result.totalMs = Date.now() - run.startedAt;
+      Object.assign(result, settleInterruptedResult(result, message2));
+    }
   };
   try {
     const response = await fetch2("/api/compare", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/x-ndjson" },
-      body: JSON.stringify({ benchmark: BENCHMARK2.id, prompt: BENCHMARK2.prompt, configs: runConfigs, retry: targetId ? true : void 0 }),
+      body: JSON.stringify({ benchmark: task.id, prompt: task.prompt, configs: runConfigs, retry: targetId ? true : void 0 }),
       signal: controller.signal
     });
     await readComparisonStream(response, (event) => {
       if (event.type === "start") platform.refreshRankings();
       const incoming = event.result;
       if (!incoming || !ids.has(incoming.id) || !activeRuns.acceptsResult(run, incoming.id)) return;
-      const result = results.find((item) => item.id === incoming.id);
+      const result = replacements.find((item) => item.id === incoming.id);
       if (!result || !result.loading) return;
       if (event.type === "timing") {
         if (Number.isFinite(incoming.firstTokenMs) && incoming.firstTokenMs >= 0 && result.firstTokenMs === null) {
@@ -21256,7 +21284,7 @@ async function runTest(targetId = null, session = null, retry) {
         }
       } else if (event.type === "delta") {
         const delta = typeof incoming.textDelta === "string" ? incoming.textDelta : "";
-        if (BENCHMARK2 === SVG_BENCHMARK2 && delta) {
+        if (task === SVG_BENCHMARK2 && delta) {
           const receivedAt = performance.now();
           result.drawingTiming ??= { firstAt: receivedAt, firstLength: delta.length };
           result.drawingTiming.lastAt = receivedAt;
@@ -21266,7 +21294,7 @@ async function runTest(targetId = null, session = null, retry) {
       } else if (event.type === "result") {
         result.loading = false;
         result.text = String(incoming.text || "");
-        if (BENCHMARK2 === SVG_BENCHMARK2 && event.runId) result.measurementId = event.runId + ":" + runConfigs.findIndex((c) => c.id === result.id);
+        if (task === SVG_BENCHMARK2 && event.runId) result.measurementId = event.runId + ":" + runConfigs.findIndex((c) => c.id === result.id);
         result.reasoningText = String(incoming.reasoningText || incoming.thinking || "");
         result.model = String(incoming.model || result.model);
         result.usage = incoming.usage && typeof incoming.usage === "object" ? incoming.usage : {};
@@ -21276,32 +21304,29 @@ async function runTest(targetId = null, session = null, retry) {
         if (incoming.error) result.error = redactError(incoming.error, runConfigs);
         if (incoming.notice) result.notice = redactError(incoming.notice, runConfigs);
         result.cost = estimateCost(result.usage, result.pricing);
-        recordMeasurement(result, runConfigs.find((config) => config.id === result.id));
-        recordHistory(result, runConfigs.find((config) => config.id === result.id));
+        recordMeasurement(result, runConfigs.find((config) => config.id === result.id), task);
+        recordHistory(result, runConfigs.find((config) => config.id === result.id), task);
       }
-      renderBatcher.queue(result.id);
-      queueResultSave();
+      if (task === BENCHMARK2) {
+        renderBatcher.queue(result.id);
+        queueResultSave();
+      }
     }, { isActive: () => activeRuns.isActive(run), signal: controller.signal });
-    streamComplete = true;
     if (activeRuns.isActive(run)) failPending("\u6570\u636E\u6D41\u7ED3\u675F\uFF0C\u4F46\u6A21\u578B\u672A\u8FD4\u56DE\u5B8C\u6574\u7ED3\u679C");
   } catch (error) {
     if (!activeRuns.isActive(run)) return;
     const message2 = redactError(error, runConfigs);
     failPending(message2);
-    showToast(message2);
+    if (task === BENCHMARK2 && !ui.compareView.hidden) showToast(message2);
   } finally {
     platform.refreshTimeline();
-    session?.controller.signal.removeEventListener("abort", relayAbort);
-    if (activeRuns.isActive(run)) {
-      activeRuns.finish(run);
-      renderResults();
-      saveResults();
+    if (activeRuns.finish(run)) {
+      if (task === BENCHMARK2) {
+        renderResults();
+        saveResults();
+      } else updateLayout();
     }
   }
-  return streamComplete && !controller.signal.aborted && runConfigs.every((config) => {
-    const result = results.find((item) => item.id === config.id);
-    return result && !result.loading && !result.pending && !result.error && !result.notice;
-  });
 }
 function readModelForm() {
   const name = ui.modelName.value.trim();
@@ -21522,7 +21547,7 @@ function refreshResultDetail() {
     return;
   }
   const config = configs.find((c) => c.id === result.id) || result;
-  const elapsed = result.loading ? Date.now() - (activeRuns.startedAtFor(result.id) || Date.now()) : result.totalMs;
+  const elapsed = result.loading ? Date.now() - (comparison.runs.startedAtFor(result.id) || Date.now()) : result.totalMs;
   updateDetail(result, config, elapsed);
   const source = result.text || (result.loading ? "\u7B49\u5F85\u6A21\u578B\u56DE\u7B54\u2026" : result.error ? "\u6A21\u578B\u6CA1\u6709\u8FD4\u56DE\u7B54\u6848" : "\u65E0\u7B54\u6848");
   const svgTest = BENCHMARK2 === SVG_BENCHMARK2;
@@ -21555,7 +21580,7 @@ function refreshResultDetail() {
   ui.resultReasoningText.textContent = reasoning;
   formError(ui.resultDetailError, [modelIssue(result.error)?.hint, result.notice || result.error].filter(Boolean).join("\n"));
   ui.copyAnswer.disabled = !result.text;
-  ui.retryDetail.disabled = Boolean(experiment || result.loading);
+  ui.retryDetail.disabled = retryDisabled(result);
 }
 function copyText(value) {
   return copyOutput(value, showToast);
@@ -21628,7 +21653,7 @@ batchFields.forEach(([enabled, field]) => ui[enabled].addEventListener("change",
   ui[field].disabled = !ui[enabled].checked;
 }));
 ui.startTest.addEventListener("click", () => {
-  void startExperiment();
+  void runTest();
 });
 function renderBenchmark() {
   const svgTest = BENCHMARK2.id === SVG_BENCHMARK2.id;
@@ -21642,17 +21667,16 @@ function renderBenchmark() {
   ui.resultsRule.closest(".results-footnote").hidden = svgTest;
   ui.resultsRule.textContent = svgTest ? "" : BENCHMARK2.custom ? "\u81EA\u5B9A\u4E49\u63D0\u793A\u8BCD\uFF0C\u8BF7\u624B\u52A8\u6838\u5BF9\u7B54\u6848\u3002" : "\u5224\u5B9A\u89C4\u5219\uFF1A\u56DE\u7B54\u6B63\u6587\u5305\u542B 21 \u5373\u6B63\u786E\uFF1B\u5355\u9898\u8868\u73B0\u4E0D\u4EE3\u8868\u7EFC\u5408\u80FD\u529B\u3002";
 }
-var benchmarkViews = /* @__PURE__ */ new Map();
 function switchBenchmark(next) {
-  if (BENCHMARK2 === next || isTesting()) return;
-  benchmarkViews.set(BENCHMARK2.id, { results, latestExperimentId, configs: new Set(configs) });
+  if (BENCHMARK2 === next) return;
+  Object.assign(comparison, { results, latestExperimentId, configs: new Set(configs) });
   BENCHMARK2 = next;
+  comparison = benchmarkViews.get(next);
   storage.set(KEYS.benchmark, next.id);
-  const previous = benchmarkViews.get(next.id);
-  const unchanged = new Set(configs.filter((c) => previous?.configs.has(c)).map((c) => c.id));
-  results = previous?.results.filter((r) => unchanged.has(r.id)) || [];
+  const unchanged = new Set(configs.filter((c) => comparison.configs.has(c)).map((c) => c.id));
+  results = comparison.results.filter((r) => unchanged.has(r.id) || comparison.targets.has(r.id));
   resultsPrompt = next.prompt;
-  latestExperimentId = previous?.latestExperimentId || null;
+  latestExperimentId = comparison.latestExperimentId;
   storage.set(KEYS.experiment, latestExperimentId);
   if (ui.notification.matches(":popover-open")) ui.notification.hidePopover();
   saveResults();
@@ -21691,14 +21715,17 @@ document.addEventListener("keydown", (event) => {
   if (event.isComposing || [...document.querySelectorAll("dialog")].some((dialog) => dialog.open)) return;
   if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && document.body.dataset.mode === "compare") {
     event.preventDefault();
-    void startExperiment();
+    void runTest();
   }
   if (event.key === "Escape" && isTesting() && document.body.dataset.mode === "compare") {
     event.preventDefault();
     stopTests();
   } else if (event.key === "Escape" && historyTipAnchor) hideHistoryTip();
 });
-window.addEventListener("pagehide", saveResults);
+window.addEventListener("pagehide", () => {
+  for (const view of benchmarkViews.values()) stopComparison(view);
+  saveResults();
+});
 for (const radio of [ui.modePelican, ui.modeCandy]) {
   radio.addEventListener("change", () => {
     if (!radio.checked) return;
@@ -21765,11 +21792,13 @@ async function refreshModels() {
   const removed = [...selected].filter((id) => !available.has(id));
   selected = rememberedSelection();
   if (removed.length) saveSelection();
+  clearIdleTargets();
   renderModels();
+  renderResults();
   return removed.length;
 }
 var updateDetail = mountResultDetail({ ui, node, icon, platform, formatCount, formatMoney, verdictBadge });
-var { openDrawing, updateDrawing, rememberDeselection, settings } = mount2({
+var { openDrawing, updateDrawing, rememberDeselection, settings, update: updateLayout } = mount2({
   ui,
   icon,
   node,
@@ -21787,6 +21816,7 @@ var { openDrawing, updateDrawing, rememberDeselection, settings } = mount2({
     current: () => BENCHMARK2,
     apply(text2) {
       if (isTesting() || !BENCHMARK2.setPrompt(text2)) return;
+      comparison.targets.clear();
       results = [];
       resultsPrompt = BENCHMARK2.prompt;
       latestExperimentId = null;
@@ -21798,7 +21828,11 @@ var { openDrawing, updateDrawing, rememberDeselection, settings } = mount2({
       showToast(BENCHMARK2.custom ? "\u5DF2\u4FDD\u5B58\u81EA\u5B9A\u4E49\u63D0\u793A\u8BCD" : "\u5DF2\u6062\u590D\u9ED8\u8BA4\u63D0\u793A\u8BCD");
     }
   },
-  busy: isTesting,
+  busy(radio) {
+    if (!radio) return isTesting();
+    const task = radio === ui.modePelican ? SVG_BENCHMARK2 : CANDY_BENCHMARK;
+    return benchmarkViews.get(task).runs.hasActive();
+  },
   selectedIds: () => selected
 });
 } startPlugin().catch(() => { document.getElementById('loading').textContent = '玉衡加载失败，请重新打开插件或检查本地记录。'; });

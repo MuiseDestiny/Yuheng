@@ -118,7 +118,7 @@ await page.addInitScript(() => {
       throw new TypeError("Load failed");
     }
     const res = await nativeFetch(url, init);
-    if (url.pathname === "/api/compare" && res.ok && window.holdDrawing) {
+    if (url.pathname === "/api/compare" && res.ok && window.holdDrawing && JSON.parse(init.body).benchmark === window.holdDrawing) {
       const events = (await res.text()).trim().split("\n").map(JSON.parse);
       const target = events.find(e=>e.type==="result").result;
       return new Response(new ReadableStream({
@@ -127,6 +127,7 @@ await page.addInitScript(() => {
           const push = delta => send({type:"delta",result:{id:target.id,...delta}});
           window.thinkDrawing = () => push({reasoningDelta:"Thinking"});
           window.startDrawing = () => push({textDelta:target.text.slice(0,42)});
+          if (window.autoStartDrawing) window.startDrawing();
           window.continueDrawing = () => push({textDelta:target.text.slice(42,60)});
           window.completeSvg = () => push({textDelta:target.text.slice(60)});
           window.finishDrawing = () => {
@@ -147,6 +148,7 @@ await page.addInitScript(() => {
         events.slice(0,firstFinished).forEach(send);
         window.emitCount = count => send({type:"sample",id,index:0,count,expected:318,state:"running"});
         window.emitCount(242);
+        window.failSample = () => controller.error(new Error("采样连接中断"));
         window.releaseSample = () => {
           events.slice(firstFinished).forEach(send);
           controller.close();
@@ -1053,11 +1055,16 @@ try {
   assert.ok(await $("#candyQuestion").isHidden());
   assert.ok(await $("#copyPrompt").isVisible());
   await $("#startTest").click();
-  await $("#modePelican:disabled").waitFor({state:"attached"});
-  assert.equal(await $(".mode-switch input:disabled").count(),3);
-  // Exercise a physical click while the associated radio is disabled.
-  await $("label[for=modePelican]").click({force:true});
+  await $('#startTest[data-stopping="true"]').waitFor();
+  assert.equal(await $(".mode-switch input:disabled").count(),0);
+  await $("label[for=modePelican]").click();
+  assert.ok(await $("#modePelican").isChecked());
+  assert.ok(await $("#editPrompt").isEnabled());
+  assert.equal(await $("#startTest").getAttribute("data-stopping"),"false");
+  await $("#modePelican").press("ArrowRight");
   assert.ok(await $("#modeCandy").isChecked());
+  assert.equal(await $("#startTest").getAttribute("data-stopping"),"true");
+  assert.ok(await $("#editPrompt").isDisabled());
   const beta = $(".model-choice:not(.account-choice) input").nth(1);
   await beta.uncheck();
   assert.equal(await $("#testRows .test-row").count(),2);
@@ -1136,7 +1143,7 @@ try {
   await $("label[for=modePelican]").click();
   assert.match(await $("#benchmarkPrompt").textContent(),/SVG/);
   assert.equal(await $(".answer-value").count(),0);
-  await $("body").evaluate(()=>{window.holdDrawing=true;});
+  await $("body").evaluate((_,id)=>{window.holdDrawing=id;},SVG_BENCHMARK.id);
   await $("#startTest").click();
   const loadingDrawing = $("#svgResults .svg-result-card:has(.target-source:has-text('alpha')) .svg-result-open").first();
   await loadingDrawing.getByText("正在绘制 · 已接收 0 字符").waitFor();
@@ -1410,7 +1417,12 @@ try {
   await checkButtonHover("#intelligenceStart");
   await $("#intelligenceStart").press("Control+Enter");
   await $('.sidebar[data-running="true"]').waitFor();
-  assert.equal(await $(".mode-switch input:disabled").count(),3);
+  assert.equal(await $(".mode-switch input:disabled").count(),0);
+  await $("label[for=modePelican]").click();
+  assert.equal(await $("#svgResults .svg-result-preview img").count(),2);
+  assert.equal(await $("#startTest").getAttribute("data-stopping"),"false");
+  await $("label[for=modeIntelligence]").click();
+  assert.equal(await $("#intelligenceStart").getAttribute("data-stopping"),"true");
   assert.ok(await $(".iq-levels input").first().isDisabled());
   await $(".model-search").fill("beta");
   await beta.uncheck();
@@ -1616,9 +1628,16 @@ try {
     return bounds.top>=document.querySelector(".plugin-bar").getBoundingClientRect().bottom && bounds.bottom<=innerHeight;
   })));
   assert.match(await $(".fp-estimate").textContent(),/本轮 1 个目标 · 计划 3 次采样/);
+  assert.ok(await retryButton.isDisabled());
+  assert.equal(await $(".fp-retry:enabled").count(),2);
+  assert.equal(await $(".mode-switch input:disabled").count(),0);
   await page.setViewportSize({width:360,height:670});
   await live.scrollIntoViewIfNeeded();
   await screenshot("sampling-dark");
+  await $(".fp-retry").last().click();
+  await activeSamples.nth(5).waitFor();
+  assert.equal(await $(".fp-retry:enabled").count(),1);
+  assert.match(await $(".fp-estimate").textContent(),/本轮 2 个目标 · 计划 6 次采样/);
   await page.keyboard.press("Escape");
   await $(".fp-status").getByText(/已停止/).waitFor();
   assert.equal(await activeSamples.count(),0);
@@ -2243,6 +2262,106 @@ try {
   assert.ok(await thumbnail.evaluate(el=>el.getBoundingClientRect().right <= innerWidth));
   await cardSize.scrollIntoViewIfNeeded();
   await screenshot("drawing-cards-narrow");
+  // Two accounts for the same model can run on multiple tabs at once.
+  failureMessage = null;
+  await page.goto("about:blank");
+  delete savedState["apicheck.prompts.v1"];
+  savedState["apicheck.selectedConfigs.v1"] = JSON.stringify(pinnedIds);
+  await writeFile(stateFile,JSON.stringify(savedState));
+  await page.goto("http://localhost:3456/?theme=light");
+  await $("body.ready").waitFor();
+  await $("label[for=modeFingerprint]").click();
+  await $("body").evaluate(()=>{window.holdSample=true;});
+  const retries = $(".fp-retry");
+  const sampleCount = fingerprints.length;
+  await retries.first().click();
+  await live.waitFor();
+  await $("body").evaluate(()=>{window.finishFirst = window.releaseSample;});
+  await retries.last().click();
+  await activeSamples.nth(5).waitFor();
+  assert.equal(fingerprints.length,sampleCount+6);
+  await $("body").evaluate(()=>window.failSample());
+  await $(".fp-status").getByText(/1 个中断/).waitFor();
+  assert.ok(await retries.first().isDisabled());
+  assert.ok(await retries.last().isEnabled());
+  assert.equal(await activeSamples.count(),3);
+  await retries.last().click();
+  await activeSamples.nth(5).waitFor();
+  await $("body").evaluate(()=>window.releaseSample());
+  await $(".fp-status").getByText("正在检测 · 已完成 1 / 2 个目标").waitFor();
+  assert.equal(await activeSamples.count(),3);
+  assert.ok(await retries.last().isEnabled());
+  assert.ok(await retries.first().isDisabled());
+
+  await $("label[for=modePelican]").click();
+  await $("body").evaluate((_,id)=>{
+    window.holdDrawing=id;
+    window.autoStartDrawing=true;
+  },SVG_BENCHMARK.id);
+  const drawingRequest = page.waitForRequest(r=>r.url().endsWith("/api/compare"));
+  await $("#startTest").click();
+  assert.deepEqual((await drawingRequest).postDataJSON().configs.map(c=>c.id),pinnedIds);
+  await $("#svgResults").getByText(/已接收 42 字符/).waitFor();
+  await paused.uncheck();
+  assert.equal(await $(".picked-count").textContent(),"1");
+  assert.equal(await $("#svgResults .svg-result-card").count(),2);
+  await $("#refresh").click();
+  await $("#refresh:not([aria-busy])").waitFor();
+  await $("#svgResults").getByText(/已接收 42 字符/).waitFor();
+  await $("label[for=modeCandy]").click();
+  assert.equal(await $("#testRows .test-row").count(),1);
+  assert.equal(await $(".mode-option.is-running").count(),2);
+  await $("#batchSettings").click();
+  await $("#batchTemperatureEnabled").check();
+  await $("#batchTemperature").fill("0.7");
+  await $("#batchDialog .primary-button").click();
+  await $("#batchDialog").waitFor({state:"hidden"});
+  const candyRequest = page.waitForRequest(r=>r.url().endsWith("/api/compare"));
+  await $("#startTest").click();
+  assert.deepEqual((await candyRequest).postDataJSON().configs.map(c=>[c.id,c.temperature]),[[pinnedIds[0],0.7]]);
+  await $('#startTest[data-stopping="false"]').waitFor();
+  assert.equal(await $(".answer-value").textContent(),"21");
+  await $("label[for=modePelican]").click();
+  await $("#svgResults").getByText(/已接收 42 字符/).waitFor();
+  await $("label[for=modeCandy]").click();
+  await $("body").evaluate(()=>window.finishFirst());
+  await $("label[for=modeFingerprint].is-running").waitFor({state:"detached"});
+  assert.ok(await $("label[for=modePelican].is-running").isVisible());
+  await paused.check();
+  waitForBenchmark = Promise.withResolvers();
+  const rowRetry = $("#testRows .row-actions button:last-child");
+  await rowRetry.first().click();
+  assert.ok(await rowRetry.first().isDisabled());
+  assert.ok(await rowRetry.last().isEnabled());
+  await rowRetry.last().click();
+  assert.equal(await $("#testRows .verdict[data-state=running]").count(),2);
+  await page.keyboard.press("Escape");
+  waitForBenchmark.resolve();
+  waitForBenchmark = null;
+  assert.equal(await $("#startTest").getAttribute("data-stopping"),"false");
+  assert.ok(await $("label[for=modePelican].is-running").isVisible());
+  await $("#startTest").click();
+  await $('#startTest[data-stopping="false"]').waitFor();
+  const savedHistory = page.waitForResponse(response=>{
+    if (!response.url().endsWith("/api/state") || response.request().method()!=="POST" || !response.ok()) return false;
+    const state = response.request().postDataJSON();
+    const {models} = JSON.parse(state["apicheck.answerHistory.v1"]);
+    return pinnedIds.every(id=>models[id]?.at(-1)?.benchmark === SVG_BENCHMARK.id);
+  });
+  await $("body").evaluate(()=>window.finishDrawing());
+  await $(".mode-option.is-running").waitFor({state:"detached"});
+  const afterDrawing = (await savedHistory).request().postDataJSON();
+  assert.equal(JSON.parse(afterDrawing["apicheck.benchmark.v1"]),BENCHMARK.id);
+  assert.deepEqual(JSON.parse(afterDrawing["apicheck.compareResults.v1"]).results.map(r=>r.text),["21","21"]);
+  assert.deepEqual(await $(".answer-value").allTextContents(),["21","21"]);
+  await $("label[for=modePelican]").click();
+  await $("#svgResults .drawing-rating").nth(1).waitFor();
+  assert.equal(await $("#svgResults .svg-result-preview img").count(),2);
+  await $("label[for=modeFingerprint]").click();
+  assert.equal(await $(".fp-card .fp-match").count(),2);
+  assert.equal(await $(".fp-retry:enabled").count(),2);
+  assert.equal(await activeSamples.count(),0);
+  assert.equal(fingerprints.length,sampleCount+9);
   assert.ok(errors.length<=1 && errors.every(text=>text.includes("403")),JSON.stringify(errors));
   console.log("UI smoke passed");
 } catch(e) {

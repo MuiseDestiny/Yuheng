@@ -89,7 +89,6 @@ let resultsPrompt = BENCHMARK.prompt;
 let measurements = normalizeMeasurements(storage.read(KEYS.measurements));
 const savedExperimentId = storage.read(KEYS.experiment);
 let latestExperimentId = typeof savedExperimentId === "string" && /^[a-zA-Z0-9-]{1,100}$/.test(savedExperimentId) ? savedExperimentId : measurements.entries.at(-1)?.experimentId || null;
-let experiment = null;
 let editingId = null;
 let detailId = null;
 let svgDetailId = null;
@@ -99,17 +98,27 @@ let importGeneration = 0;
 let saveTimer = null;
 let clockTimer = null;
 let toastTimer = null;
-const activeRuns = createRunCoordinator();
+
+const benchmarkViews = new Map(BENCHMARKS.map(task => [task, {
+  runs: createRunCoordinator(), targets: new Map(), freshHistory: new Map(),
+  results: [], latestExperimentId: null, configs: new Set(),
+}]));
+let comparison = benchmarkViews.get(BENCHMARK);
+
+function clearIdleTargets() {
+  for (const view of benchmarkViews.values()) {
+    if (!view.runs.hasActive()) view.targets.clear();
+  }
+}
 const rowElements = new Map();
 const dialogOpeners = new Map();
 const historyCells = new WeakMap();
-const freshHistory = new Map();
 let historyTipAnchor = null;
 let historyTipTimer = null;
 let historyPointer = "mouse";
 
 function isTesting() {
-  return Boolean(experiment || activeRuns.hasActive());
+  return comparison.runs.hasActive();
 }
 
 function formatMoney(value) {
@@ -128,9 +137,9 @@ function formatPercent(value) {
   return Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : "—";
 }
 
-function recordMeasurement(result, config) {
-  if (BENCHMARK.custom) return;
-  const entry = createMeasurement(result, config, { prompt: resultsPrompt });
+function recordMeasurement(result, config, task) {
+  if (task.custom) return;
+  const entry = createMeasurement(result, config, { prompt: task.prompt });
   if (!entry) return;
   measurements = appendMeasurement(measurements, entry);
   if (!storage.set(KEYS.measurements, measurements)) showToast("用量记录未能保存，请检查浏览器存储空间");
@@ -202,6 +211,7 @@ function hostName(value) {
 function saveConfigs(next) {
   if (!storage.set(KEYS.configs, next)) throw new Error("浏览器无法保存配置，请检查存储权限或剩余空间");
   configs = next;
+  clearIdleTargets();
 }
 
 function saveSelection() {
@@ -256,6 +266,7 @@ function toggleSelection(id, checked) {
   }
   if (checked) selected.add(id);
   else if (selected.delete(id)) rememberDeselection(id);
+  clearIdleTargets();
   rowForModel(id)?.classList.toggle("is-selected", checked);
   saveSelection();
   renderResults();
@@ -320,16 +331,16 @@ function verdictBadge(result) {
   return badge;
 }
 
-function recordHistory(result, config) {
-  const entry = taskHistoryEntry(result, config, BENCHMARK);
+function recordHistory(result, config, task) {
+  const entry = taskHistoryEntry(result, config, task);
   if (!entry) return;
   answerHistory = appendHistoryEntry(answerHistory, config.id, entry);
-  freshHistory.set(config.id, entry.at);
+  benchmarkViews.get(task).freshHistory.set(config.id, entry.at);
   storage.set(KEYS.history, answerHistory);
 }
 
 function historyFor(id) {
-  const config = configs.find((item) => item.id === id);
+  const config = comparison.targets.get(id) || configs.find(item => item.id === id);
   const result = results.find((item) => item.id === id);
   return { config, entries: config ? entriesFor(answerHistory, config, { benchmark: BENCHMARK.historyId, cacheProbe: result?.cacheProbe === true, conversation: result?.conversation === true }) : [] };
 }
@@ -360,8 +371,8 @@ function renderHistory(elements, result) {
   elements.historyKey = key;
   const strip = elements.history;
   if (historyTipAnchor && strip.contains(historyTipAnchor)) hideHistoryTip();
-  const freshAt = freshHistory.get(result.id);
-  freshHistory.delete(result.id);
+  const freshAt = comparison.freshHistory.get(result.id);
+  comparison.freshHistory.delete(result.id);
   const cells = entries.slice(-(HISTORY_WINDOW - Number(running))).reverse().map((entry) => historyCell(entry, entry.at === freshAt));
   if (running) cells.unshift(historyCell({ state: "running" }));
   strip.replaceChildren(...cells);
@@ -509,7 +520,7 @@ function createSvgCard(result) {
   name.title = result.name;
   const modelId = node("span", "mono", result.model);
   const nameRow = node("div", "svg-result-name-row");
-  nameRow.append(name, buttonIcon("rotate-ccw", `重新绘制 ${result.name}`, event => { void runTest(result.id, null, event.currentTarget); }, "svg-result-retry icon-button"));
+  nameRow.append(name, buttonIcon("rotate-ccw", `重新绘制 ${result.name}`, event => { void runTest(result.id, event.currentTarget); }, "svg-result-retry icon-button"));
   information.append(nameRow, rankings.drawingMeta(modelId));
   const providerIcon = node("span", "provider-icon");
   const selectForCompare = node("input");
@@ -565,7 +576,7 @@ function updateSvgCard(result, info) {
   card.copy.hidden = !issue?.copyPrompt;
   card.note.hidden = !card.status.textContent;
   card.openDetail.disabled = result.pending;
-  card.retry.disabled = Boolean(experiment || result.loading) || !configs.some((config) => config.id === result.id);
+  card.retry.disabled = retryDisabled(result);
   if (result.id === svgDetailId) refreshSvgDetail(result);
 }
 
@@ -634,7 +645,7 @@ function refreshSvgDetail(result = results.find((item) => item.id === svgDetailI
   if (!ui.svgDetailDialog.open || !svgDetailId) return;
   if (!result || result.id !== svgDetailId) { ui.svgDetailDialog.close(); return; }
   const config = configs.find(c => c.id === result.id) || result;
-  const since = activeRuns.startedAtFor(result.id);
+  const since = comparison.runs.startedAtFor(result.id);
   const elapsed = result.loading && since ? Date.now() - since : result.totalMs;
   updateDrawing(result, config, elapsed);
 }
@@ -676,7 +687,7 @@ function createTestRow(result) {
   cost.dataset.mobileLabel = "花费 ";
   const actions = node("div", "row-actions");
   const detail = buttonIcon("arrow-up-right", `查看 ${result.name} 的完整回答`, () => openResult(result.id));
-  const retry = buttonIcon("rotate-ccw", `重新测试 ${result.name}`, event => { void runTest(result.id, null, event.currentTarget); });
+  const retry = buttonIcon("rotate-ccw", `重新测试 ${result.name}`, event => { void runTest(result.id, event.currentTarget); });
   actions.append(detail, retry);
   const fields = arrangeResult(node, { row, model, name, answer, verdict, duration, firstToken, average, tokens, history, cost, actions });
   rowElements.set(result.id, { ...fields, row, name, modelId, providerIcon, history, answer, lookup, verdict, duration, firstToken, average, tokens, cost, detail, retry });
@@ -684,7 +695,7 @@ function createTestRow(result) {
 }
 
 function updateRowDuration(elements, result) {
-  const startedAt = activeRuns.startedAtFor(result.id);
+  const startedAt = comparison.runs.startedAtFor(result.id);
   const milliseconds = result.loading && startedAt ? Date.now() - startedAt : result.totalMs;
   elements.duration.textContent = result.pending ? "—" : formatFirstTokenDelay(milliseconds);
   elements.duration.title = result.pending ? "尚未运行" : `${Math.round(milliseconds || 0)} ms`;
@@ -746,17 +757,25 @@ function updateTestRow(result) {
   if (usage.cachedInputTokens === null) elements.tokens.title += "；未收到有效缓存计数，不代表缓存为 0。长对话也不能强制上游报告。";
   elements.cost.textContent = formatMoney(result.cost?.usd);
   elements.cost.title = Number.isFinite(result.cost?.usd) ? result.cost.complete ? "按本次请求的计价快照估算（USD）" : "基准估算：缓存用量或价格未知，或未计 Claude 缓存写入加价" : usage.inputTokens === null || usage.outputTokens === null ? "API 未返回完整输入 / 输出用量，无法估算费用" : "未设置输入 / 输出单价：编辑模型 → 模型计价；设置后重新测试";
-  elements.retry.disabled = Boolean(experiment || result.loading) || !configs.some((config) => config.id === result.id);
+  elements.retry.disabled = retryDisabled(result);
   elements.detail.disabled = Boolean(result.pending);
   renderHistory(elements, result);
   updateResultFields(elements,result,usage,cacheFraction,formatCount,formatPercent);
   updateSvgCard(result, info);
 }
 
+function retryDisabled(result) {
+  return result.loading || Boolean(comparison.runs.getSingle(result.id)) || !configs.some(config => config.id === result.id);
+}
+
 function visibleResults() {
   const byId = new Map(results.map((result) => [result.id, result]));
   // A checked model without a saved result still gets a row, so checking it shows up immediately.
-  const shown = (experiment?.targets ?? configs.filter(config => selected.has(config.id) || byId.get(config.id)?.loading)).map((config) => byId.get(config.id) || {
+  const targets = new Map(configs.filter(c => selected.has(c.id)).map(c => [c.id, c]));
+  for (const [id, config] of comparison.targets) {
+    if (byId.has(id)) targets.set(id, config);
+  }
+  const shown = [...targets.values()].map((config) => byId.get(config.id) || {
     id: config.id, name: config.name, model: config.model, loading: false, pending: true, text: "", reasoningText: "", usage: {}, firstTokenMs: null, totalMs: 0,
   });
   return sortByAverageDuration(shown, (result) => timingSeries(historyFor(result.id).entries).average);
@@ -890,53 +909,40 @@ function redactError(error, runConfigs = configs) {
   return message.replace(/\bsk-[A-Za-z0-9._-]{8,}\b/g, "[API Key]").slice(0, 500);
 }
 
+function stopComparison(view) {
+  if (!view.runs.hasActive()) return;
+  for (const result of view === comparison ? results : view.results) {
+    if (!result.loading) continue;
+    const since = view.runs.startedAtFor(result.id);
+    if (since) result.totalMs = Math.max(result.totalMs, Date.now() - since);
+    Object.assign(result, settleInterruptedResult(result, "测试已停止"));
+  }
+  for (const run of view.runs.stopAll()) run.controller.abort();
+  if (view === comparison) renderResults();
+  else updateLayout();
+}
+
 function stopTests() {
-  experiment?.controller.abort();
-  experiment = null;
-  const runs = activeRuns.stopAll();
-  runs.forEach((run) => run.controller.abort());
-  results = results.map((result) => result.loading ? settleInterruptedResult({
-    ...result,
-    totalMs: Math.max(result.totalMs || 0, Date.now() - (runs.find((run) => run.kind === "single" && run.targetId === result.id)?.startedAt || runs.find((run) => run.kind === "batch")?.startedAt || Date.now())),
-  }, "测试已停止") : result);
+  stopComparison(comparison);
   saveResults();
-  renderResults();
   showToast("测试已停止，收到的回答已保留");
 }
 
-async function startExperiment() {
-  if (isTesting()) { stopTests(); return; }
+async function runTest(targetId = null, retry) {
   if (ui.modelDialog.open || ui.batchDialog.open) return;
-  const chosen = configs.filter((config) => selected.has(config.id));
-  if (!chosen.length) { showToast("请先选择测试模型"); return; }
-  if (chosen.some((config) => !config.model || config.apiKey.length < 8)) { showToast("请补齐所选模型的 API Key 和模型 ID"); return; }
-  const session = { id: crypto.randomUUID(), controller: new AbortController(), targets: chosen };
-  experiment = session;
-  try {
-    await runTest(null, session);
-  } finally {
-    if (experiment === session) {
-      experiment = null;
-      renderResults();
-    }
-  }
-}
-
-async function runTest(targetId = null, session = null, retry) {
-  if (ui.modelDialog.open || ui.batchDialog.open) return;
-  if (experiment && experiment !== session) return;
+  const task = BENCHMARK;
+  const activeRuns = comparison.runs;
   if (!targetId && activeRuns.hasActive()) { stopTests(); return; }
   if (targetId && results.find((result) => result.id === targetId)?.loading) return;
-  const runConfigs = session?.targets ?? configs.filter(config => targetId ? config.id === targetId : selected.has(config.id));
+  const runConfigs = targetId ? configs.filter((config) => config.id === targetId) : configs.filter((config) => selected.has(config.id));
   if (!runConfigs.length) { showToast("请先选择测试模型"); return; }
   if (runConfigs.some((config) => !config.model || config.apiKey.length < 8)) { showToast("请补齐所选模型的 API Key 和模型 ID"); return; }
   const controller = new AbortController();
-  const relayAbort = () => controller.abort();
-  session?.controller.signal.addEventListener("abort", relayAbort, { once: true });
-  if (session?.controller.signal.aborted) { session.controller.signal.removeEventListener("abort", relayAbort); return false; }
   const run = targetId ? activeRuns.startSingle(targetId, controller) : activeRuns.startBatch(controller);
-  if (!run) { session?.controller.signal.removeEventListener("abort", relayAbort); return false; }
-  const experimentId = session?.id || crypto.randomUUID();
+  if (!run) return;
+  if (!targetId) comparison.targets.clear();
+  for (const config of runConfigs) comparison.targets.set(config.id, config);
+  const experimentId = crypto.randomUUID();
   latestExperimentId = experimentId;
   storage.set(KEYS.experiment, experimentId);
 
@@ -952,22 +958,25 @@ async function runTest(targetId = null, session = null, retry) {
   saveResults();
   renderResults(retry);
   const ids = new Set(runConfigs.map((config) => config.id));
-  let streamComplete = false;
-  const failPending = (message) => {
-    results = results.map((result) => ids.has(result.id) && activeRuns.acceptsResult(run, result.id) && result.loading ? settleInterruptedResult({ ...result, totalMs: Date.now() - run.startedAt }, message) : result);
+  const failPending = message => {
+    for (const result of replacements) {
+      if (!result.loading || !activeRuns.acceptsResult(run, result.id)) continue;
+      result.totalMs = Date.now() - run.startedAt;
+      Object.assign(result, settleInterruptedResult(result, message));
+    }
   };
   try {
     const response = await fetch("/api/compare", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/x-ndjson" },
-      body: JSON.stringify({ benchmark: BENCHMARK.id, prompt: BENCHMARK.prompt, configs: runConfigs, retry: targetId ? true : undefined }),
+      body: JSON.stringify({ benchmark: task.id, prompt: task.prompt, configs: runConfigs, retry: targetId ? true : undefined }),
       signal: controller.signal,
     });
     await readComparisonStream(response, (event) => {
       if (event.type === "start") platform.refreshRankings();
       const incoming = event.result;
       if (!incoming || !ids.has(incoming.id) || !activeRuns.acceptsResult(run, incoming.id)) return;
-      const result = results.find((item) => item.id === incoming.id);
+      const result = replacements.find((item) => item.id === incoming.id);
       if (!result || !result.loading) return;
       if (event.type === "timing") {
         if (Number.isFinite(incoming.firstTokenMs) && incoming.firstTokenMs >= 0 && result.firstTokenMs === null) {
@@ -975,7 +984,7 @@ async function runTest(targetId = null, session = null, retry) {
         }
       } else if (event.type === "delta") {
         const delta = typeof incoming.textDelta === "string" ? incoming.textDelta : "";
-        if (BENCHMARK === SVG_BENCHMARK && delta) {
+        if (task === SVG_BENCHMARK && delta) {
           const receivedAt = performance.now();
           result.drawingTiming ??= { firstAt:receivedAt, firstLength:delta.length };
           result.drawingTiming.lastAt = receivedAt;
@@ -985,7 +994,7 @@ async function runTest(targetId = null, session = null, retry) {
       } else if (event.type === "result") {
         result.loading = false;
         result.text = String(incoming.text || "");
-        if (BENCHMARK === SVG_BENCHMARK && event.runId) result.measurementId = event.runId + ":" + runConfigs.findIndex(c => c.id === result.id);
+        if (task === SVG_BENCHMARK && event.runId) result.measurementId = event.runId + ":" + runConfigs.findIndex(c => c.id === result.id);
         result.reasoningText = String(incoming.reasoningText || incoming.thinking || "");
         result.model = String(incoming.model || result.model);
         result.usage = incoming.usage && typeof incoming.usage === "object" ? incoming.usage : {};
@@ -995,34 +1004,31 @@ async function runTest(targetId = null, session = null, retry) {
         if (incoming.error) result.error = redactError(incoming.error, runConfigs);
         if (incoming.notice) result.notice = redactError(incoming.notice, runConfigs);
         result.cost = estimateCost(result.usage, result.pricing);
-        recordMeasurement(result, runConfigs.find((config) => config.id === result.id));
+        recordMeasurement(result, runConfigs.find((config) => config.id === result.id), task);
         // A returned result, including an upstream API error, counts as one attempt.
         // Manual stops and broken site streams never reach this branch, so they are not recorded.
-        recordHistory(result, runConfigs.find((config) => config.id === result.id));
+        recordHistory(result, runConfigs.find((config) => config.id === result.id), task);
       }
-      renderBatcher.queue(result.id);
-      queueResultSave();
+      if (task === BENCHMARK) {
+        renderBatcher.queue(result.id);
+        queueResultSave();
+      }
     }, { isActive: () => activeRuns.isActive(run), signal: controller.signal });
-    streamComplete = true;
     if (activeRuns.isActive(run)) failPending("数据流结束，但模型未返回完整结果");
   } catch (error) {
     if (!activeRuns.isActive(run)) return;
     const message = redactError(error, runConfigs);
     failPending(message);
-    showToast(message);
+    if (task === BENCHMARK && !ui.compareView.hidden) showToast(message);
   } finally {
     platform.refreshTimeline();
-    session?.controller.signal.removeEventListener("abort", relayAbort);
-    if (activeRuns.isActive(run)) {
-      activeRuns.finish(run);
-      renderResults();
-      saveResults();
+    if (activeRuns.finish(run)) {
+      if (task === BENCHMARK) {
+        renderResults();
+        saveResults();
+      } else updateLayout();
     }
   }
-  return streamComplete && !controller.signal.aborted && runConfigs.every((config) => {
-    const result = results.find((item) => item.id === config.id);
-    return result && !result.loading && !result.pending && !result.error && !result.notice;
-  });
 }
 
 
@@ -1213,7 +1219,7 @@ function openResult(id) {
 }
 
 function updateDetailMetrics(result) {
-  const startedAt = activeRuns.startedAtFor(result.id);
+  const startedAt = comparison.runs.startedAtFor(result.id);
   const duration = formatDuration(result.loading && startedAt ? Date.now() - startedAt : result.totalMs);
   if (result.loading && ui.resultDetailMeta.dataset.running === result.measurementId) {
     ui.resultDetailMeta.querySelector(".mono").textContent = duration;
@@ -1237,7 +1243,7 @@ function refreshResultDetail() {
   if (!result) { ui.resultDialog.close(); return; }
 
   const config = configs.find(c => c.id === result.id) || result;
-  const elapsed = result.loading ? Date.now() - (activeRuns.startedAtFor(result.id) || Date.now()) : result.totalMs;
+  const elapsed = result.loading ? Date.now() - (comparison.runs.startedAtFor(result.id) || Date.now()) : result.totalMs;
   updateDetail(result,config,elapsed);
   const source = result.text || (result.loading ? "等待模型回答…" : result.error ? "模型没有返回答案" : "无答案");
   const svgTest = BENCHMARK === SVG_BENCHMARK;
@@ -1270,7 +1276,7 @@ function refreshResultDetail() {
   ui.resultReasoningText.textContent = reasoning;
   formError(ui.resultDetailError, [modelIssue(result.error)?.hint, result.notice || result.error].filter(Boolean).join("\n"));
   ui.copyAnswer.disabled = !result.text;
-  ui.retryDetail.disabled = Boolean(experiment || result.loading);
+  ui.retryDetail.disabled = retryDisabled(result);
 }
 
 function copyText(value) { return copyOutput(value, showToast); }
@@ -1338,7 +1344,7 @@ ui.batchSettings.addEventListener("click", openBatchSettings);
 ui.batchForm.addEventListener("submit", submitBatch);
 batchFields.forEach(([enabled, field]) => ui[enabled].addEventListener("change", () => { ui[field].disabled = !ui[enabled].checked; }));
 
-ui.startTest.addEventListener("click", () => { void startExperiment(); });
+ui.startTest.addEventListener("click", () => { void runTest(); });
 
 function renderBenchmark() {
   const svgTest = BENCHMARK.id === SVG_BENCHMARK.id;
@@ -1355,18 +1361,17 @@ function renderBenchmark() {
 }
 
 
-const benchmarkViews = new Map();
 function switchBenchmark(next) {
-  if (BENCHMARK === next || isTesting()) return;
-  benchmarkViews.set(BENCHMARK.id, { results, latestExperimentId, configs: new Set(configs) });
+  if (BENCHMARK === next) return;
+  Object.assign(comparison, { results, latestExperimentId, configs: new Set(configs) });
   BENCHMARK = next;
+  comparison = benchmarkViews.get(next);
   storage.set(KEYS.benchmark, next.id);
-  const previous = benchmarkViews.get(next.id);
-  // Keep only results whose model settings are still the ones used for the run.
-  const unchanged = new Set(configs.filter(c => previous?.configs.has(c)).map(c => c.id));
-  results = previous?.results.filter(r => unchanged.has(r.id)) || [];
+  // Keep in-flight results even if the sidebar settings changed in another tab.
+  const unchanged = new Set(configs.filter(c => comparison.configs.has(c)).map(c => c.id));
+  results = comparison.results.filter(r => unchanged.has(r.id) || comparison.targets.has(r.id));
   resultsPrompt = next.prompt;
-  latestExperimentId = previous?.latestExperimentId || null;
+  latestExperimentId = comparison.latestExperimentId;
   storage.set(KEYS.experiment, latestExperimentId);
   if (ui.notification.matches(":popover-open")) ui.notification.hidePopover();
   saveResults();
@@ -1395,11 +1400,14 @@ document.querySelectorAll("dialog").forEach((dialog) => {
 });
 document.addEventListener("keydown", (event) => {
   if (event.isComposing || [...document.querySelectorAll("dialog")].some((dialog) => dialog.open)) return;
-  if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && document.body.dataset.mode === "compare") { event.preventDefault(); void startExperiment(); }
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && document.body.dataset.mode === "compare") { event.preventDefault(); void runTest(); }
   if (event.key === "Escape" && isTesting() && document.body.dataset.mode === "compare") { event.preventDefault(); stopTests(); }
   else if (event.key === "Escape" && historyTipAnchor) hideHistoryTip();
 });
-window.addEventListener("pagehide", saveResults);
+window.addEventListener("pagehide", () => {
+  for (const view of benchmarkViews.values()) stopComparison(view);
+  saveResults();
+});
 for (const radio of [ui.modePelican, ui.modeCandy]) {
   radio.addEventListener("change", () => {
     if (!radio.checked) return;
@@ -1467,17 +1475,20 @@ async function refreshModels() {
   const removed = [...selected].filter(id => !available.has(id));
   selected = rememberedSelection();
   if (removed.length) saveSelection();
+  clearIdleTargets();
   renderModels();
+  renderResults();
   return removed.length;
 }
 const updateDetail = mountResultDetail({ui,node,icon,platform,formatCount,formatMoney,verdictBadge});
-const {openDrawing,updateDrawing,rememberDeselection,settings} = mount({
+const {openDrawing,updateDrawing,rememberDeselection,settings,update:updateLayout} = mount({
   ui, icon, node, svgNode, platform, rankings, configs: () => configs, showToast, refresh: refreshModels,
   openDialog, copyText, toggleSelection, rowForModel,
   editor: {
     current: () => BENCHMARK,
     apply(text) {
       if (isTesting() || !BENCHMARK.setPrompt(text)) return;
+      comparison.targets.clear();
       results = [];
       resultsPrompt = BENCHMARK.prompt;
       latestExperimentId = null;
@@ -1489,6 +1500,10 @@ const {openDrawing,updateDrawing,rememberDeselection,settings} = mount({
       showToast(BENCHMARK.custom ? "已保存自定义提示词" : "已恢复默认提示词");
     },
   },
-  busy: isTesting,
+  busy(radio) {
+    if (!radio) return isTesting();
+    const task = radio === ui.modePelican ? SVG_BENCHMARK : CANDY_BENCHMARK;
+    return benchmarkViews.get(task).runs.hasActive();
+  },
   selectedIds: () => selected,
 });

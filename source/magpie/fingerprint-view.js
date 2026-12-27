@@ -72,11 +72,12 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
   view.append(intro,status,list);
   ui.compareView.after(view);
   const saved = JSON.parse(platform.local.getItem(key) || "{}");
-  const running = new Map();
+  const controllers = new Set();
+  const batch = new Map();
   const cards = new Map();
   const expanded = new Set();
-  const batch = new Map();
-  let reference, loadingReference, controller, lastView, initialSelection;
+  let reference, loadingReference, lastView, initialSelection;
+  const busy = () => controllers.size > 0;
   const chosen = () => configs().filter(c => selectedIds().has(c.id));
   function paintSample(tile, index, sample, finished) {
     const failed = sample?.error || sample?.state === "failed";
@@ -112,7 +113,7 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
     retry.setAttribute("aria-label",retry.title);
     retry.addEventListener("click",() => {
       const next = configs().find(c => c.id === config.id);
-      if (!controller && next) void run([next],retry);
+      if (next) void run([next],retry);
     });
     const identity = node("div","fp-identity");
     const mark = node("span","provider-icon");
@@ -203,34 +204,39 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
     restoreRanking?.();
   }
   function render() {
-    if (!radio.checked) return;
     const targets = chosen();
-    const plan = controller ? [...batch.values()] : targets;
-    const paused = plan.filter(t => platform.accounts.get(t.id)?.enabled === false).length;
-    estimate.textContent = plan.length ? `${controller ? "本轮 " : ""}${plan.length} 个目标 · 计划 ${3*plan.length} 次采样 · 将消耗模型额度${paused ? " · 含 " + paused + " 个停用账号" : ""}` : "请从左侧勾选模型或指定账号。";
-    start.disabled = !controller && (!targets.length || !reference);
-    start.dataset.stopping = String(Boolean(controller));
-    start.replaceChildren(icon(controller ? "square":"fingerprint-pattern"),node("span","",controller ? "停止检测":"开始检测"));
+    const active = busy();
     const signature = JSON.stringify(targets.map(c => [c.id,c.name,c.wire,c.reasoningEffort]));
-    if (lastView && lastView !== signature && !controller) {
+    if (lastView && lastView !== signature && !active) {
       batch.clear();
       status.textContent = "";
     }
     lastView = signature;
+    if (!radio.checked) return;
+    const plan = active ? [...batch.values()].map(entry=>entry.config) : targets;
+    const paused = plan.filter(t => platform.accounts.get(t.id)?.enabled === false).length;
+    estimate.textContent = plan.length ? `${active ? "本轮 " : ""}${plan.length} 个目标 · 计划 ${3*plan.length} 次采样 · 将消耗模型额度${paused ? " · 含 " + paused + " 个停用账号" : ""}` : "请从左侧勾选模型或指定账号。";
+    start.disabled = !active && (!targets.length || !reference);
+    start.dataset.stopping = String(active);
+    start.replaceChildren(icon(active ? "square":"fingerprint-pattern"),node("span","",active ? "停止检测":"开始检测"));
     // Follow the catalog order even when only one route is being retried.
     const visible = configs().filter(c => selectedIds().has(c.id) || batch.has(c.id));
-    const visibleIds = new Set(visible.map(c => c.id));
+    const available = new Set(visible.map(c => c.id));
+    for (const {config} of batch.values()) {
+      if (!available.has(config.id)) visible.push(config);
+    }
     for (const [id,card] of cards) {
-      if (visibleIds.has(id)) continue;
+      if (available.has(id) || batch.has(id)) continue;
       card.item.remove();
       cards.delete(id);
     }
     for (const [index,current] of visible.entries()) {
       const {id} = current;
-      const config = batch.get(id) || current;
-      const result = running.get(id) || saved[id];
+      const entry = batch.get(id);
+      const config = entry?.config || current;
+      const result = entry?.progress || saved[id];
       const info = targetInfo(config,platform);
-      const nextOnly = Boolean(controller && !batch.has(id) && !initialSelection.has(id));
+      const nextOnly = active && !batch.has(id) && !initialSelection.has(id);
       const headerKey = JSON.stringify([config.name,info,nextOnly,reference?.date]);
       let card = cards.get(id);
       if (card?.headerKey !== headerKey) {
@@ -242,25 +248,42 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
       if (card.result !== result || !card.item.isConnected) renderResult(card,id,result);
       renderProviderMark(card.mark, info, platform, node, icon);
       renderTargetSource(card.source, info);
-      card.retry.disabled = Boolean(controller || !reference);
+      card.retry.disabled = Boolean(entry?.progress) || !reference || !available.has(id);
       const at = list.children[index];
       if (at !== card.item) list.insertBefore(card.item,at || null);
     }
   }
-  async function run(targets,retry) {
-    if (controller) { controller.abort(); return; }
-    if (!targets.length || !reference) return;
-    const retryTop = retry?.getBoundingClientRect().top;
-    controller = new AbortController();
-    const {signal} = controller;
-    initialSelection = new Set(selectedIds());
-    batch.clear();
-    for (const config of targets) {
-      batch.set(config.id,config);
-      running.set(config.id,{samples:[]});
+  function updateStatus() {
+    const entries = [...batch.values()];
+    const completed = entries.filter(entry=>entry.result);
+    const interrupted = entries.filter(entry=>entry.error);
+    if (busy()) {
+      status.textContent = `正在检测 · 已完成 ${completed.length} / ${batch.size} 个目标`
+        + (interrupted.length ? ` · ${interrupted.length} 个中断` : "");
+    } else if (interrupted.length) {
+      status.textContent = "检测中断 · " + interrupted[0].error;
+    } else if (completed.length < batch.size) {
+      status.textContent = "已停止 · 未完成的目标保留上一次结果";
+    } else {
+      const scored = completed.filter(entry=>entry.result.candidates?.length).length;
+      status.textContent = `本轮已结束 · ${scored} / ${batch.size} 个目标获得排名`;
     }
+  }
+  async function run(targets,retry) {
+    if (!targets.length || !reference || targets.some(c=>batch.get(c.id)?.progress)) return;
+    const retryTop = retry?.getBoundingClientRect().top;
+    if (!busy()) {
+      initialSelection = new Set(selectedIds());
+      batch.clear();
+    }
+    const controller = new AbortController();
+    const {signal} = controller;
+    controllers.add(controller);
+    // A finished target can be retried before its original stream closes.
+    const pending = new Map(targets.map(config=>[config.id,{config,progress:{samples:[]}}]));
+    for (const [id,entry] of pending) batch.set(id,entry);
     try {
-      status.textContent = "正在准备采样…";
+      updateStatus();
       update();
       // A sticky heading can be far below the start of a long ranking. Keep
       // the clicked button in place once, before any streamed progress arrives.
@@ -275,43 +298,48 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
       });
       await readComparisonStream(response,event=>{
         if (event.type === "start") platform.refreshRankings();
-        if (event.type === "sample" && running.has(event.id)) {
+        if (event.type === "sample" && pending.has(event.id)) {
           const {index,count,expected,state} = event;
           const sample = {count,expected,state};
-          running.get(event.id).samples[index] = sample;
+          pending.get(event.id).progress.samples[index] = sample;
           const tile = cards.get(event.id)?.tiles?.[index];
           if (tile) paintSample(tile,index,sample);
-        } else if (event.type === "rating" && running.has(event.result.id)) {
+        } else if (event.type === "rating" && pending.has(event.result.id)) {
           const {id} = event.result;
+          const entry = pending.get(id);
+          pending.delete(id);
           expanded.delete(id);
-          saved[id] = {...event.result,bankDate:reference.date};
-          running.delete(id);
+          entry.progress = null;
+          entry.result = {...event.result,bankDate:reference.date};
+          saved[id] = entry.result;
           const recent = Object.values(saved).sort((a,b)=>b.at-a.at).slice(0,64);
           platform.local.setItem(key,JSON.stringify(Object.fromEntries(recent.map(r=>[r.id,r]))));
+          updateStatus();
           render();
         }
-        const summary = `正在检测 · 已完成 ${targets.length - running.size} / ${targets.length} 个目标`;
-        if (status.textContent !== summary) status.textContent = summary;
       },{signal});
-      if (!signal.aborted && running.size) throw new Error("缺少目标结果");
-      if (!signal.aborted) {
-        const scored = targets.filter(c=>saved[c.id]?.candidates?.length).length;
-        status.textContent = `本轮已结束 · ${scored} / ${targets.length} 个目标获得排名`;
-      }
+      if (!signal.aborted && pending.size) throw new Error("缺少目标结果");
     } catch (error) {
       if (!signal.aborted) {
-        status.textContent = "检测中断 · " + error.message;
-        showToast(status.textContent);
+        for (const entry of pending.values()) entry.error = error.message;
+        if (radio.checked) showToast("检测中断 · " + error.message);
       }
     } finally {
+      for (const entry of pending.values()) entry.progress = null;
+      controllers.delete(controller);
+      updateStatus();
       platform.refreshTimeline();
-      if (signal.aborted) status.textContent = "已停止 · 未完成的目标保留上一次结果";
-      running.clear();
-      controller = null;
       update();
     }
   }
-  start.addEventListener("click",()=>void run(chosen()));
+  function stop() {
+    for (const controller of controllers) controller.abort();
+  }
+  start.addEventListener("click",()=>{
+    if (busy()) stop();
+    else void run(chosen());
+  });
+  window.addEventListener("pagehide",stop);
   async function loadReference() {
     if (reference || loadingReference) return;
     loadingReference = true;
@@ -344,11 +372,11 @@ export function fingerprintView({ui, platform, configs, selectedIds, icon, node,
   });
   document.addEventListener("keydown",event=>{
     if (!radio.checked || event.isComposing || document.querySelector("dialog[open]")) return;
-    if ((event.key === "Enter" && (event.metaKey || event.ctrlKey)) || (event.key === "Escape" && controller)) {
+    if ((event.key === "Enter" && (event.metaKey || event.ctrlKey)) || (event.key === "Escape" && busy())) {
       event.preventDefault();
       event.stopImmediatePropagation();
       start.click();
     }
   },true);
-  return { render, radio, busy:()=>Boolean(controller) };
+  return { render, radio, busy };
 }
